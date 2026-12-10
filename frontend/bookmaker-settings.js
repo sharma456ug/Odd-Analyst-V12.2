@@ -82,6 +82,16 @@ export function mountBookmakerSettings({ root, apiFetch }) {
           <button id="bk-register" type="button">Register provider profile</button>
           <p>Registration stores only provider metadata. It does not create a browser adapter or start scanning.</p>
         </details>
+        <details class="secret-reference">
+          <summary>BetPawa server-side settings / secret names</summary>
+          <dl>
+            <dt><code>BETPAWA_USERNAME</code></dt><dd>BetPawa login username, email or phone, if authentication is required.</dd>
+            <dt><code>BETPAWA_PASSWORD</code></dt><dd>BetPawa account password. Store only in the hosting platform's encrypted server-side secrets.</dd>
+            <dt><code>BETPAWA_BASE_URL</code></dt><dd><code>https://www.betpawa.ug</code></dd>
+            <dt><code>PLAYWRIGHT_HEADLESS</code></dt><dd><code>true</code> for background browser operation.</dd>
+          </dl>
+          <p>These values are not entered into this page and are never sent to the browser. The status below reports presence only, never values.</p>
+        </details>
         <h3>Provider credentials & connection status</h3>
         <div class="provider-list">${cards}</div>
         <p class="settings-warning">Market collection: ${state.markets_enabled ? "requested" : "OFF"} · Scanner active: NO.
