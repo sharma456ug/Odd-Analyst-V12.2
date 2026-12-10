@@ -17,6 +17,7 @@ from app.main import db, init_db
 from app.market_ingest import MarketRecordError, normalize_market_observation
 from app.market_store import ensure_market_schema, persist_market_observations
 from app.playwright_provider import PlaywrightProviderConfig, PlaywrightReadOnlySession
+from app.provider_registry import get_provider_adapter
 
 MAX_OBSERVATIONS_PER_RUN = 250
 
@@ -157,6 +158,14 @@ def run_provider_collection(adapter: MarketProviderAdapter) -> dict[str, Any]:
                 "status": "blocked",
                 "reason": "BetPawa automated browser access requires written authorization",
             }
+        registration = get_provider_adapter(provider_id)
+        if not registration or registration.adapter is not adapter:
+            return {"status": "blocked", "reason": "adapter is not registered in this worker process"}
+        if (
+            registration.adapter_version != registry["adapter_version"]
+            or registration.mapping_version != registry["mapping_version"]
+        ):
+            return {"status": "blocked", "reason": "worker adapter versions do not match the reviewed registry"}
         if not adapter.config.access_permitted:
             return {"status": "blocked", "reason": "provider access has not been approved"}
         try:
