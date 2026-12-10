@@ -12,7 +12,9 @@ os.environ["APP_ENV"] = "test"
 os.environ["SNIPER_DB_PATH"] = str(DB_FILE)
 os.environ["SNIPER_WORKER_ENABLED"] = "false"
 
-from app.main import app
+from app.main import app, init_db
+
+init_db()
 
 AUTH = {"Authorization": "Bearer test-token"}
 
