@@ -112,15 +112,11 @@ Authenticated API routes:
 
 The settings panel is provided as `frontend/bookmaker-settings.js`. The host must supply its authenticated `apiFetch` function; the panel does not collect credentials or store API tokens.
 
-For BetPawa, the Settings reference lists:
-- `BETPAWA_USERNAME`: login identifier, if permitted authentication is needed.
-- `BETPAWA_PASSWORD`: account password.
-- `BETPAWA_BASE_URL`: `https://www.betpawa.ug`.
-- `PLAYWRIGHT_HEADLESS`: `true` for background browser operation.
+BetPawa credential variables are intentionally not listed as deployable settings. The API returns no BetPawa secret-presence flags, and the Settings UI explicitly marks its adapter `blocked_by_published_terms` with access status `automated_access_prohibited`. The BetPawa profile remains available for provider tracking only; it cannot be used by an automated collector.
 
-These values must be configured as encrypted server-side environment variables/secrets in the eventual worker host. The username and password are not ordinary application settings. For other providers, the reserved naming convention is `BOOKMAKER_<PROVIDER_KEY>_USERNAME`, `BOOKMAKER_<PROVIDER_KEY>_PASSWORD`, and `BOOKMAKER_<PROVIDER_KEY>_BASE_URL`, where the provider key is uppercased and non-alphanumeric characters become underscores. `PLAYWRIGHT_HEADLESS` is shared.
+For a different bookmaker whose licence/permission has been confirmed, the reserved server-side naming convention is `BOOKMAKER_<PROVIDER_KEY>_USERNAME`, `BOOKMAKER_<PROVIDER_KEY>_PASSWORD`, and `BOOKMAKER_<PROVIDER_KEY>_BASE_URL`, where the provider key is uppercased and non-alphanumeric characters become underscores. Only configure credentials when the provider requires them and explicitly permits the intended automation.
 
-Current limitation: profile switching and settings APIs are implemented, but no bookmaker adapter is implemented or verified. All profiles report `adapter_status=not_implemented`; `scanning_active=false`; `markets_enabled` defaults to false and cannot be switched on. Provider registration does not initiate network requests. CI has not yet reported a run for the latest commits, so code is not yet test-verified.
+Current limitation: profile switching and settings APIs are implemented, but no bookmaker adapter is implemented or verified. BetPawa reports `adapter_status=blocked_by_published_terms`; other profiles report `not_implemented`; `scanning_active=false`; `markets_enabled` defaults to false and cannot be switched on. Provider registration does not initiate network requests. GitHub Actions has not reported a run for the latest commits, so the committed test suites remain unverified.
 
 
 ## Market snapshot persistence and comparison APIs
