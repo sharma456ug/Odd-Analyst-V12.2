@@ -822,6 +822,8 @@ def readiness() -> dict[str, Any]:
         "calibration": "not_established",
         "frontend_integration": "not_implemented",
         "bookmaker_browser": "not_configured",
+        "market_snapshot_store": "implemented_bounded_idempotent",
+        "market_comparison_api": "implemented_awaiting_live_provider_data",
         "real_money_execution": "disabled",
         "production_ready": False,
     }
