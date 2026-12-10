@@ -13,6 +13,8 @@ def conn():
     db = sqlite3.connect(":memory:")
     db.row_factory = sqlite3.Row
     ensure_market_schema(db)
+    db.execute("CREATE TABLE bookmaker_settings (id INTEGER PRIMARY KEY, active_provider_id TEXT NOT NULL)")
+    db.execute("INSERT INTO bookmaker_settings (id, active_provider_id) VALUES (1, 'book_a')")
     yield db
     db.close()
 
@@ -125,3 +127,30 @@ def test_stale_or_suspended_required_quote_blocks_candidate(conn):
 def test_naive_clock_is_rejected(conn):
     with pytest.raises(ValueError, match="timezone-aware"):
         build_legacy_candidate(conn, fixture(), now_utc=datetime(2026, 12, 10, 10, 5))
+
+
+def test_selected_bookmaker_is_used_without_fallback_to_another_provider(conn):
+    persist_market_observations(conn, quotes("book_a"))
+    persist_market_observations(conn, quotes("book_b"))
+    conn.execute("UPDATE bookmaker_settings SET active_provider_id='book_b' WHERE id=1")
+    result = build_legacy_candidate(
+        conn, fixture(),
+        now_utc=datetime(2026, 12, 10, 10, 5, tzinfo=timezone.utc),
+    )
+    assert result["status"] == "candidate_ready"
+    assert result["provenance"]["provider_id"] == "book_b"
+    assert result["provenance"]["active_provider_id"] == "book_b"
+
+
+def test_incomplete_selected_bookmaker_does_not_fall_back_to_complete_provider(conn):
+    persist_market_observations(conn, quotes("book_a"))
+    persist_market_observations(conn, quotes("book_b")[:3])
+    conn.execute("UPDATE bookmaker_settings SET active_provider_id='book_b' WHERE id=1")
+    result = build_legacy_candidate(
+        conn, fixture(),
+        now_utc=datetime(2026, 12, 10, 10, 5, tzinfo=timezone.utc),
+    )
+    assert result["status"] == "not_ready"
+    assert result["active_provider_id"] == "book_b"
+    assert result["candidate"] is None
+    assert result["rejected_providers"][0]["provider_id"] == "book_b"
