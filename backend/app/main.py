@@ -19,6 +19,7 @@ from app.evaluation import evaluate_walk_forward
 from app.market_ingest import MarketRecordError, normalize_market_observation
 from app.market_store import ensure_market_schema, persist_market_observations, compare_latest_market_prices
 from app.market_alignment import align_model_with_market
+from app.legacy_adapter import build_legacy_candidate
 
 APP_VERSION = "12.4.0"
 DB_PATH = Path(os.getenv("SNIPER_DB_PATH", "./data/sniper.sqlite3"))
@@ -782,6 +783,35 @@ def fixture_intelligence(match_id: int, freshness_minutes: int = 15) -> dict[str
         "probability_analysis": probabilities,
         "market_alignment": alignment,
         "decision_policy": "analysis_only_no_automated_bet_decisions",
+    }
+
+
+@app.get("/api/v1/fixtures/{match_id}/legacy-candidate", dependencies=[Depends(require_auth)])
+def legacy_fixture_candidate(match_id: int, freshness_minutes: int = 15) -> dict[str, Any]:
+    """Preview a legacy-shaped game only when one provider supplies all required fresh markets."""
+    if not 1 <= freshness_minutes <= 120:
+        raise HTTPException(status_code=400, detail="freshness_minutes must be between 1 and 120")
+    with db() as conn:
+        target = conn.execute(
+            "SELECT match_id, competition_code, utc_date, status, home_team, away_team "
+            "FROM fixtures WHERE match_id=?", (match_id,)
+        ).fetchone()
+        if not target:
+            raise HTTPException(status_code=404, detail="Fixture not found")
+        if target["status"] == "FINISHED":
+            raise HTTPException(status_code=409, detail="Legacy pre-match candidate unavailable for finished fixture")
+        if not target["competition_code"]:
+            raise HTTPException(status_code=409, detail="Fixture has no competition code")
+        try:
+            result = build_legacy_candidate(
+                conn, target, freshness_minutes=freshness_minutes
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {
+        "match_id": match_id,
+        **result,
+        "warning": "Preview only. This endpoint does not insert into legacy games, localStorage, trackers or prediction memory.",
     }
 
 
