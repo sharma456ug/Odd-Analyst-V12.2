@@ -55,6 +55,7 @@ The workflow is on the development branch. GitHub scheduled workflows run from t
 - `POST /api/v1/analyze` — authenticated Dixon–Coles probabilities from caller-supplied home/away expected goals and low-score correction parameter.
 - `POST /api/v1/fixtures/{match_id}/estimate` — estimate a stored fixture using only earlier finished matches from the same competition; returns an explicit not-ready response when sample thresholds are unmet.
 - `.github/workflows/sniper-history-backfill.yml` — manual-only GitHub Actions workflow; each run processes at most five seven-day windows and resumes from the stored cursor. Requires the three repository secrets.
+- `GET /api/v1/backfill/status` — authenticated progress, cursor, retained completed-results count and failed-window count.
 - `GET /api/v1/readiness` — reports missing components; production_ready remains false.
 
 ## Vercel repository access
