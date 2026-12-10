@@ -73,6 +73,7 @@ export function mountSniperCommandCentre({ root, apiFetch }) {
   };
 
   const render = ({ status, summary, performance, readiness, fixtureData }) => {
+    fixtureRequestVersion += 1;
     fixtures = fixtureData.items || [];
     const hasPreviousSelection = fixtures.some((f) => String(f.match_id) === String(selectedFixture));
     selectedFixture = hasPreviousSelection ? String(selectedFixture) : (fixtures[0] ? String(fixtures[0].match_id) : null);
