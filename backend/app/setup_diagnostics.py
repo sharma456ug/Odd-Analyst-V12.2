@@ -87,7 +87,9 @@ def main_check() -> int:
         "betting_execution": "disabled",
     }
     print(json.dumps(result, sort_keys=True))
-    required_ok = result["database"]["connected"] and result["football_data"]["authenticated"]
+    oddsrelay = result["oddsrelay_quote"]
+    oddsrelay_ok = not oddsrelay["configured"] or oddsrelay["authenticated"]
+    required_ok = result["database"]["connected"] and result["football_data"]["authenticated"] and oddsrelay_ok
     return 0 if required_ok else 1
 
 
