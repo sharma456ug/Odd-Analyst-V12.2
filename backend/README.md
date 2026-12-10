@@ -1,17 +1,17 @@
 # Sniper Engine API — V12.3 foundation
 
-This is the first isolated backend foundation for the existing V12.2 browser interface. It does not replace or rewrite `index.html`.
+This is an additive backend for the existing V12.2 browser interface. The original `index.html` remains unchanged.
 
-## Current scope
+## Implemented foundation
 
 - FastAPI control-plane with bearer-token authentication.
-- SQLite WAL database for local development, or Turso remote SQL over HTTPS for stateless hosting.
-- Idempotent job ledger with a 5,000-row retention cap.
-- Central settings API with safe defaults.
-- Autopilot cannot be switched on until a worker is explicitly configured.
-- Real-money execution is deliberately absent.
+- Local SQLite for development and Turso remote SQL over HTTPS for stateless hosting.
+- Bounded fixture table (25,000 rows by default), indexed date/status queries and an idempotent job ledger.
+- Central settings API, fixture list and dashboard summary endpoints.
+- Autopilot is OFF by default and cannot be enabled until a worker is explicitly marked available.
+- Real-money bet execution is not implemented.
 
-## Run locally
+## Local development
 
 ```bash
 cd backend
@@ -23,25 +23,40 @@ export APP_ENV=development
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Health check: `GET /health`. Private endpoints require `Authorization: Bearer <SNIPER_API_TOKEN>`.
+Health: `GET /health`. Private API endpoints require `Authorization: Bearer <SNIPER_API_TOKEN>`.
 
-## Use Turso for a stateless host
+## Database setup
 
-Create a Turso database and generate a database auth token in the Turso account. Set `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` as host-side secrets. The service selects Turso when both are present; otherwise it uses local SQLite. Never commit either value. The database is initialised automatically on service startup.
+Create a Turso database and generate an auth token in the Turso account. Configure `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` as hosting secrets. The service uses Turso only when both are set. In production, missing Turso credentials cause startup failure; local SQLite is development-only. Never commit secrets.
 
-The included Render blueprint is a free web-service template, not a guarantee of always-on compute. Free instances may sleep. No persistent local disk is assumed; remote Turso is the production database path. A separate always-on worker/scheduler is still required for unattended operation.
+## Fixture worker
 
-## Tests
+The scheduled worker uses the documented football-data.org v4 endpoint `GET /matches?dateFrom=...&dateTo=...` and the `X-Auth-Token` header. It makes at most one provider request per hourly workflow run, uses a 2-day lookback and 7-day lookahead, stores normalized fixture fields (not the full raw response), and applies an idempotency key. Provider rate limits and failures are recorded; the worker does not retry in a tight loop.
 
-```bash
-cd backend
-pytest -q
-```
+Configure these GitHub Actions repository secrets before enabling the workflow:
 
-## Deployment boundary
+- `TURSO_DATABASE_URL`
+- `TURSO_AUTH_TOKEN`
+- `FOOTBALL_DATA_TOKEN`
 
-GitHub Pages only serves the existing static frontend; it cannot host this persistent Python API or a Playwright worker. Deploy this backend separately with TLS and set all secrets through the hosting provider's environment settings. Do not set `SNIPER_WORKER_ENABLED=true` until a worker has been deployed and independently verified.
+The workflow is on the development branch. GitHub scheduled workflows run from the repository's default branch, so the hourly schedule is not active until the reviewed workflow reaches that branch. A manual workflow run also requires the workflow to be present on the default branch. The worker exits without making a provider request while Autopilot is OFF.
+
+## API endpoints
+
+- `GET /health` — public minimal liveness check.
+- `GET /api/v1/status` — authenticated service/database/worker state.
+- `GET|PATCH /api/v1/settings` — authenticated central settings.
+- `GET /api/v1/fixtures` — authenticated, bounded fixture query.
+- `GET /api/v1/summary` — authenticated fixture counts and latest sync time.
+- `GET /api/v1/jobs` and `POST /api/v1/jobs` — idempotent operational ledger.
+- `GET /api/v1/readiness` — reports missing components; production_ready remains false.
+
+## Hosting boundary and costs
+
+GitHub Pages serves the existing static frontend only; it does not run this Python API or Playwright. The included Render blueprint is a **test deployment template only**. Render documents that free web services spin down after 15 minutes idle, have ephemeral filesystems and are not intended for production. Turso avoids dependence on a local database file, but a sleeping API still has cold starts and is not an always-on production service.
+
+The connected Vercel workspace currently has no project linked to this repository. Do not deploy to the unrelated Vercel projects belonging to a different GitHub repository/account. No paid plan or service has been created.
 
 ## Not production complete
 
-No Turso account/database has been provisioned or connectivity-tested yet. External fixture/odds providers, autonomous worker, bookmaker browser session, statistical model validation, frontend integration and production hosting remain incomplete. The readiness endpoint reports these gaps rather than presenting a false green status. No bet placement endpoint exists.
+Turso has not yet been provisioned or connectivity-tested. The worker has not run against a real provider token. The API has not been deployed to a persistent production host. Frontend integration, data-provider coverage for injuries/lineups/odds, model calibration, learning compaction, incident automation, and end-to-end tests remain incomplete. No bookmaker login automation or real-money bet placement endpoint exists.
