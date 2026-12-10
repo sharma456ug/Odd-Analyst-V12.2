@@ -18,6 +18,8 @@ export function mountSniperCommandCentre({ root, apiFetch }) {
   let fixtures = [];
   let selectedFixture = null;
   let fixtureRequestVersion = 0;
+  let refreshRequestVersion = 0;
+  let refreshInFlight = false;
   let settingsPanel = null;
   let marketPanel = null;
 
@@ -72,6 +74,8 @@ export function mountSniperCommandCentre({ root, apiFetch }) {
 
   const render = ({ status, summary, performance, readiness, fixtureData }) => {
     fixtures = fixtureData.items || [];
+    const hasPreviousSelection = fixtures.some((f) => String(f.match_id) === String(selectedFixture));
+    selectedFixture = hasPreviousSelection ? String(selectedFixture) : (fixtures[0] ? String(fixtures[0].match_id) : null);
     const options = fixtures.map((f) => `
       <option value="${esc(f.match_id)}">
         ${esc(f.home_team)} vs ${esc(f.away_team)} · ${esc(f.utc_date)}
@@ -109,7 +113,7 @@ export function mountSniperCommandCentre({ root, apiFetch }) {
     root.querySelector("#sniper-refresh")?.addEventListener("click", refresh);
     const selector = root.querySelector("#sniper-fixture-select");
     if (selector && fixtures.length) {
-      selectedFixture = selector.value;
+      selector.value = selectedFixture;
       selector.addEventListener("change", () => {
         selectedFixture = selector.value;
         loadFixtureIntelligence(selectedFixture);
@@ -127,6 +131,9 @@ export function mountSniperCommandCentre({ root, apiFetch }) {
   };
 
   const refresh = async () => {
+    if (disposed || refreshInFlight) return;
+    refreshInFlight = true;
+    const requestVersion = ++refreshRequestVersion;
     const refreshButton = root.querySelector("#sniper-refresh");
     if (refreshButton) refreshButton.disabled = true;
     try {
@@ -145,9 +152,19 @@ export function mountSniperCommandCentre({ root, apiFetch }) {
             .slice(0, 200),
         })),
       ]);
-      if (!disposed) render({ status, summary, performance, readiness, fixtureData });
+      if (!disposed && requestVersion === refreshRequestVersion) {
+        render({ status, summary, performance, readiness, fixtureData });
+      }
     } catch (error) {
-      if (!disposed) root.innerHTML = `<section role="alert"><h2>Command Centre unavailable</h2><p>${esc(error.message)}</p><p>Check the authenticated host connection and API health.</p></section>`;
+      if (!disposed && requestVersion === refreshRequestVersion) {
+        root.innerHTML = `<section role="alert"><h2>Command Centre unavailable</h2><p>${esc(error.message)}</p><p>Check the authenticated host connection and API health.</p></section>`;
+      }
+    } finally {
+      if (requestVersion === refreshRequestVersion) refreshInFlight = false;
+      if (!disposed) {
+        const button = root.querySelector("#sniper-refresh");
+        if (button) button.disabled = false;
+      }
     }
   };
 
@@ -156,6 +173,8 @@ export function mountSniperCommandCentre({ root, apiFetch }) {
     refresh,
     unmount() {
       disposed = true;
+      refreshRequestVersion += 1;
+      fixtureRequestVersion += 1;
       settingsPanel?.unmount();
       marketPanel?.unmount();
       root.replaceChildren();
