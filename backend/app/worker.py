@@ -183,3 +183,159 @@ def collect_fixtures() -> dict[str, Any]:
 if __name__ == "__main__":
     result = collect_fixtures()
     print(result)
+
+
+def backfill_completed_history(
+    start_date: str,
+    *,
+    max_windows: int = 3,
+    window_days: int = 7,
+) -> dict[str, Any]:
+    """Incrementally backfill completed results with a durable cursor.
+
+    Manual/controlled operation only. Each successful window advances the cursor.
+    A failed provider call never advances it. Only FINISHED rows are stored.
+    """
+    from datetime import date
+
+    try:
+        requested_start = date.fromisoformat(start_date)
+    except ValueError as exc:
+        raise ValueError("start_date must use YYYY-MM-DD") from exc
+    if not 1 <= max_windows <= 5:
+        raise ValueError("max_windows must be between 1 and 5")
+    if not 1 <= window_days <= 14:
+        raise ValueError("window_days must be between 1 and 14")
+
+    init_db()
+    today = datetime.now(timezone.utc).date()
+    yesterday = today - timedelta(days=1)
+    if requested_start > yesterday:
+        return {"status": "complete", "reason": "start date is not historical"}
+
+    with db() as conn:
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS history_backfill_state (
+                id INTEGER PRIMARY KEY CHECK (id=1),
+                next_date TEXT NOT NULL,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )"""
+        )
+        conn.execute(
+            "INSERT OR IGNORE INTO history_backfill_state (id, next_date) VALUES (1, ?)",
+            (requested_start.isoformat(),),
+        )
+        cursor = conn.execute(
+            "SELECT next_date FROM history_backfill_state WHERE id=1"
+        ).fetchone()["next_date"]
+
+    next_date = max(requested_start, date.fromisoformat(cursor))
+    if next_date > yesterday:
+        return {"status": "complete", "next_date": next_date.isoformat(), "windows": 0}
+
+    token = os.getenv("FOOTBALL_DATA_TOKEN", "").strip()
+    if not token:
+        raise RuntimeError("FOOTBALL_DATA_TOKEN is missing; historical backfill was not attempted")
+
+    total_fetched = total_inserted = total_updated = total_skipped = 0
+    windows_done = 0
+    while windows_done < max_windows and next_date <= yesterday:
+        window_end = min(yesterday, next_date + timedelta(days=window_days - 1))
+        key = f"history-backfill:{next_date.isoformat()}:{window_end.isoformat()}"
+        with db() as conn:
+            conn.execute(
+                """INSERT OR IGNORE INTO job_ledger
+                   (idempotency_key, job_type, state, detail)
+                   VALUES (?, 'collect_fixtures', 'queued', 'Historical results backfill')""",
+                (key,),
+            )
+            job = conn.execute(
+                "SELECT id, state FROM job_ledger WHERE idempotency_key=?", (key,)
+            ).fetchone()
+            if job["state"] == "succeeded":
+                next_date = window_end + timedelta(days=1)
+                conn.execute(
+                    "UPDATE history_backfill_state SET next_date=?, updated_at=CURRENT_TIMESTAMP WHERE id=1",
+                    (next_date.isoformat(),),
+                )
+                windows_done += 1
+                continue
+            conn.execute(
+                "UPDATE job_ledger SET state='running', updated_at=CURRENT_TIMESTAMP, detail=? WHERE id=?",
+                (f"Backfilling {next_date} through {window_end}", job["id"]),
+            )
+
+        try:
+            matches = fetch_matches(token, next_date.isoformat(), window_end.isoformat())
+            fetched_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            normalized = [
+                row for item in matches
+                if (row := normalize_match(item, fetched_at)) is not None
+                and row[3].upper() == "FINISHED"
+                and row[6] is not None and row[7] is not None
+            ]
+            inserted = updated = skipped = 0
+            with db() as conn:
+                count = conn.execute("SELECT COUNT(*) AS n FROM fixtures").fetchone()["n"]
+                for row in normalized:
+                    exists = conn.execute(
+                        "SELECT 1 FROM fixtures WHERE match_id=?", (row[0],)
+                    ).fetchone()
+                    if not exists and count >= MAX_FIXTURES:
+                        skipped += 1
+                        continue
+                    conn.execute(
+                        """INSERT INTO fixtures
+                           (match_id, competition_code, utc_date, status, home_team, away_team,
+                            home_score, away_score, source_updated_at, fetched_at)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                           ON CONFLICT(match_id) DO UPDATE SET
+                             competition_code=excluded.competition_code,
+                             utc_date=excluded.utc_date,
+                             status=excluded.status,
+                             home_team=excluded.home_team,
+                             away_team=excluded.away_team,
+                             home_score=excluded.home_score,
+                             away_score=excluded.away_score,
+                             source_updated_at=excluded.source_updated_at,
+                             fetched_at=excluded.fetched_at""",
+                        row,
+                    )
+                    if exists:
+                        updated += 1
+                    else:
+                        inserted += 1
+                        count += 1
+                conn.execute(
+                    "UPDATE history_backfill_state SET next_date=?, updated_at=CURRENT_TIMESTAMP WHERE id=1",
+                    ((window_end + timedelta(days=1)).isoformat(),),
+                )
+                conn.execute(
+                    "UPDATE job_ledger SET state='succeeded', updated_at=CURRENT_TIMESTAMP, detail=? WHERE id=?",
+                    (f"fetched={len(matches)} finished={len(normalized)} inserted={inserted} "
+                     f"updated={updated} skipped_capacity={skipped}", job["id"]),
+                )
+            total_fetched += len(matches)
+            total_inserted += inserted
+            total_updated += updated
+            total_skipped += skipped
+            next_date = window_end + timedelta(days=1)
+            windows_done += 1
+        except Exception as exc:
+            with db() as conn:
+                conn.execute(
+                    "UPDATE job_ledger SET state='failed', updated_at=CURRENT_TIMESTAMP, detail=? WHERE id=?",
+                    (f"{type(exc).__name__}: {str(exc)[:800]}", job["id"]),
+                )
+            raise
+
+    return {
+        "status": "partial" if next_date <= yesterday else "complete",
+        "next_date": next_date.isoformat(),
+        "windows_processed": windows_done,
+        "matches_fetched": total_fetched,
+        "completed_results_inserted": total_inserted,
+        "completed_results_updated": total_updated,
+        "skipped_at_capacity": total_skipped,
+        "fixture_capacity": MAX_FIXTURES,
+    }
