@@ -61,6 +61,19 @@ def build_legacy_candidate(
             "integration_policy": "preview_only_no_legacy_state_mutation",
         }
     active_provider = str(settings["active_provider_id"])
+    profile = conn.execute(
+        "SELECT enabled FROM bookmaker_profiles WHERE provider_id=?",
+        (active_provider,),
+    ).fetchone()
+    if not profile or not profile["enabled"]:
+        return {
+            "status": "not_ready",
+            "candidate": None,
+            "event_key": event_key,
+            "active_provider_id": active_provider,
+            "reason": "selected_bookmaker_profile_missing_or_disabled",
+            "integration_policy": "preview_only_no_legacy_state_mutation",
+        }
     rows = conn.execute(
         """SELECT provider_id, market_key, selection_key, decimal_odds,
                   selection_status, observed_at_utc, event_id, source_url
