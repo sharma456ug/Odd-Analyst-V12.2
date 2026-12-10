@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createSameOriginApiFetch } from "../same-origin-api-bridge.js";
+import { createSameOriginApiFetch, createBrowserCsrfTokenProvider } from "../same-origin-api-bridge.js";
 
 test("GET requests stay on the configured origin and use the host session", async () => {
   let captured;
@@ -78,4 +78,33 @@ test("browser code cannot inject a bearer token", async () => {
     apiFetch("/api/v1/status", { headers: { Authorization: "Bearer secret" } }),
     /bearer credentials/,
   );
+});
+
+
+test("CSRF provider fetches the token from the same-origin session endpoint without caching", async () => {
+  let captured;
+  const csrfTokenProvider = createBrowserCsrfTokenProvider({
+    origin: "https://sniper.example",
+    fetchImpl: async (url, options) => {
+      captured = { url, options };
+      return { ok: true, json: async () => ({ csrf_token: "csrf-from-session" }) };
+    },
+  });
+  assert.equal(await csrfTokenProvider(), "csrf-from-session");
+  assert.equal(captured.url, "https://sniper.example/auth/csrf");
+  assert.equal(captured.options.credentials, "same-origin");
+  assert.equal(captured.options.cache, "no-store");
+  assert.equal(captured.options.mode, "same-origin");
+});
+
+test("CSRF provider rejects missing or expired sessions", async () => {
+  const csrfTokenProvider = createBrowserCsrfTokenProvider({
+    origin: "https://sniper.example",
+    fetchImpl: async () => ({
+      ok: false,
+      status: 401,
+      json: async () => ({ detail: "Authentication required" }),
+    }),
+  });
+  await assert.rejects(csrfTokenProvider(), /Authentication required/);
 });
