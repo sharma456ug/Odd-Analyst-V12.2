@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import pytest
 
 from app.playwright_provider import PlaywrightProviderConfig, ProviderAccessError
-from app.market_worker import MarketWorkerError, _validate_adapter, collect_provider_once
+from app.market_worker import (\n    MarketWorkerError, _validate_adapter, collect_provider_once,\n    validate_registry_approval,\n)
 
 
 def raw_observation(**overrides):
@@ -122,3 +122,62 @@ def test_worker_rejects_betpawa_adapter_at_shared_playwright_guard():
     ))
     with pytest.raises(MarketWorkerError):
         _validate_adapter(adapter, "https://www.betpawa.ug")
+
+
+def test_registry_requires_verified_enabled_adapter_and_server_approval():
+    config = PlaywrightProviderConfig(
+        provider_id="licensed_bookmaker",
+        allowed_hosts=("odds.example",),
+        access_permitted=True,
+    )
+    row = {
+        "access_review_status": "verified",
+        "enabled": 1,
+    }
+    env = {
+        "BOOKMAKER_LICENSED_BOOKMAKER_ACCESS_APPROVED": "true",
+        "BOOKMAKER_LICENSED_BOOKMAKER_ALLOWED_HOSTS": "odds.example",
+    }
+    validate_registry_approval(
+        "licensed_bookmaker", "https://odds.example", config, row, env
+    )
+
+
+def test_registry_rejects_missing_or_pending_approval_and_host_mismatch():
+    config = PlaywrightProviderConfig(
+        provider_id="licensed_bookmaker",
+        allowed_hosts=("odds.example",),
+        access_permitted=True,
+    )
+    env = {
+        "BOOKMAKER_LICENSED_BOOKMAKER_ACCESS_APPROVED": "true",
+        "BOOKMAKER_LICENSED_BOOKMAKER_ALLOWED_HOSTS": "different.example",
+    }
+    with pytest.raises(MarketWorkerError, match="not registered"):
+        validate_registry_approval(
+            "licensed_bookmaker", "https://odds.example", config, None, env
+        )
+    with pytest.raises(MarketWorkerError, match="not verified"):
+        validate_registry_approval(
+            "licensed_bookmaker", "https://odds.example", config,
+            {"access_review_status": "pending", "enabled": 0}, env
+        )
+    with pytest.raises(MarketWorkerError, match="host allowlist"):
+        validate_registry_approval(
+            "licensed_bookmaker", "https://odds.example", config,
+            {"access_review_status": "verified", "enabled": 1}, env
+        )
+
+
+def test_registry_requires_explicit_environment_approval():
+    config = PlaywrightProviderConfig(
+        provider_id="licensed_bookmaker",
+        allowed_hosts=("odds.example",),
+        access_permitted=True,
+    )
+    with pytest.raises(MarketWorkerError, match="approval is missing"):
+        validate_registry_approval(
+            "licensed_bookmaker", "https://odds.example", config,
+            {"access_review_status": "verified", "enabled": 1},
+            {"BOOKMAKER_LICENSED_BOOKMAKER_ALLOWED_HOSTS": "odds.example"},
+        )
