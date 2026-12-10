@@ -11,6 +11,7 @@ This is an additive backend for the existing V12.2 browser interface. The origin
 - Authenticated Dixon–Coles scoreline analysis endpoint using explicit expected-goals inputs; returns normalized 1X2, totals, BTTS and top scorelines.
 - Historical expected-goals estimator using prior completed fixtures, home/away splits and league-average shrinkage; refuses insufficient samples.
 - Manual-only, resumable historical results backfill in bounded seven-day windows; only completed score results are stored, with a persistent cursor and fixture-cap enforcement.
+- Idempotent pre-match prediction records and automated grading against completed results, with multiclass Brier-score reporting.
 - Autopilot is OFF by default and cannot be enabled until a worker is explicitly marked available.
 - Real-money bet execution is not implemented.
 
@@ -34,7 +35,7 @@ Create a Turso database and generate an auth token in the Turso account. Configu
 
 ## Fixture worker
 
-The scheduled worker uses the documented football-data.org v4 endpoint `GET /matches?dateFrom=...&dateTo=...` and the `X-Auth-Token` header. It makes at most one provider request per hourly workflow run, uses a 2-day lookback and 7-day lookahead, stores normalized fixture fields (not the full raw response), and applies an idempotency key. Provider rate limits and failures are recorded; the worker does not retry in a tight loop.
+The scheduled worker also grades up to 200 previously ungraded predictions per hourly run against final scores. It stores the multiclass Brier score once per prediction; lower is better, and no calibration claim is made from small samples. The scheduled worker uses the documented football-data.org v4 endpoint `GET /matches?dateFrom=...&dateTo=...` and the `X-Auth-Token` header. It makes at most one provider request per hourly workflow run, uses a 2-day lookback and 7-day lookahead, stores normalized fixture fields (not the full raw response), and applies an idempotency key. Provider rate limits and failures are recorded; the worker does not retry in a tight loop.
 
 Configure these GitHub Actions repository secrets before enabling the workflow:
 
@@ -54,6 +55,8 @@ The workflow is on the development branch. GitHub scheduled workflows run from t
 - `GET /api/v1/jobs` and `POST /api/v1/jobs` — idempotent operational ledger.
 - `POST /api/v1/analyze` — authenticated Dixon–Coles probabilities from caller-supplied home/away expected goals and low-score correction parameter.
 - `POST /api/v1/fixtures/{match_id}/estimate` — estimate a stored fixture using only earlier finished matches from the same competition; returns an explicit not-ready response when sample thresholds are unmet.
+- `POST /api/v1/fixtures/{match_id}/predict` — create one idempotent model-version prediction when historical sample thresholds are met; finished fixtures are rejected.
+- `GET /api/v1/performance` — report graded prediction counts and mean multiclass Brier score; it does not claim calibration until enough out-of-sample observations exist.
 - `.github/workflows/sniper-history-backfill.yml` — manual-only GitHub Actions workflow; each run processes at most five seven-day windows and resumes from the stored cursor. Requires the three repository secrets.
 - `GET /api/v1/backfill/status` — authenticated progress, cursor, retained completed-results count and failed-window count.
 - `GET /api/v1/readiness` — reports missing components; production_ready remains false.
@@ -70,4 +73,4 @@ The connected Vercel workspace currently has no project linked to this repositor
 
 ## Not production complete
 
-Turso has not yet been provisioned or connectivity-tested. The worker has not run against a real provider token. The API has not been deployed to a persistent production host. Frontend integration, data-provider coverage for injuries/lineups/odds, player availability and odds data, advanced team-strength estimation, out-of-sample calibration, learning compaction, incident automation, frontend integration, and end-to-end tests remain incomplete. The current model is a mathematical probability calculator, not a validated betting edge or a recommendation engine. Historical backfill is implemented but not yet run: it requires Turso and football-data.org secrets, is manually triggered, and processes a maximum of five seven-day windows per invocation. No bookmaker login automation or real-money bet placement endpoint exists.
+Turso has not yet been provisioned or connectivity-tested. The worker has not run against a real provider token. The API has not been deployed to a persistent production host. Frontend integration, data-provider coverage for injuries/lineups/odds, player availability and odds data, advanced team-strength estimation, statistically robust out-of-sample calibration, learning compaction, incident automation, frontend integration, and end-to-end tests remain incomplete. The current model is a mathematical probability calculator, not a validated betting edge or a recommendation engine. Historical backfill is implemented but not yet run: it requires Turso and football-data.org secrets, is manually triggered, and processes a maximum of five seven-day windows per invocation. No bookmaker login automation or real-money bet placement endpoint exists.
