@@ -15,6 +15,8 @@ def conn():
     ensure_market_schema(db)
     db.execute("CREATE TABLE bookmaker_settings (id INTEGER PRIMARY KEY, active_provider_id TEXT NOT NULL)")
     db.execute("INSERT INTO bookmaker_settings (id, active_provider_id) VALUES (1, 'book_a')")
+    db.execute("CREATE TABLE bookmaker_profiles (provider_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 1)")
+    db.execute("INSERT INTO bookmaker_profiles (provider_id, enabled) VALUES ('book_a', 1), ('book_b', 1)")
     yield db
     db.close()
 
@@ -154,3 +156,15 @@ def test_incomplete_selected_bookmaker_does_not_fall_back_to_complete_provider(c
     assert result["active_provider_id"] == "book_b"
     assert result["candidate"] is None
     assert result["rejected_providers"][0]["provider_id"] == "book_b"
+
+
+def test_disabled_selected_provider_blocks_preview_without_fallback(conn):
+    persist_market_observations(conn, quotes("book_a"))
+    conn.execute("UPDATE bookmaker_profiles SET enabled=0 WHERE provider_id='book_a'")
+    result = build_legacy_candidate(
+        conn, fixture(),
+        now_utc=datetime(2026, 12, 10, 10, 5, tzinfo=timezone.utc),
+    )
+    assert result["status"] == "not_ready"
+    assert result["reason"] == "selected_bookmaker_profile_missing_or_disabled"
+    assert result["candidate"] is None
