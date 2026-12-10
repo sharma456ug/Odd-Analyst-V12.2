@@ -55,3 +55,33 @@ export function createSameOriginApiFetch({
     });
   };
 }
+
+
+/**
+ * Obtain a short-lived CSRF token from the same-origin session endpoint.
+ * The token is kept in memory only and is fetched again when needed.
+ */
+export function createBrowserCsrfTokenProvider({
+  fetchImpl = globalThis.fetch,
+  origin = globalThis.location?.origin,
+} = {}) {
+  if (typeof fetchImpl !== "function" || typeof origin !== "string" || !origin) {
+    throw new TypeError("A Fetch-compatible implementation and host origin are required.");
+  }
+  const trustedOrigin = new URL(origin).origin;
+  return async function csrfTokenProvider() {
+    const response = await fetchImpl(new URL("/auth/csrf", trustedOrigin).toString(), {
+      method: "GET",
+      mode: "same-origin",
+      credentials: "same-origin",
+      cache: "no-store",
+      redirect: "error",
+      headers: { Accept: "application/json" },
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok || typeof body.csrf_token !== "string" || !body.csrf_token) {
+      throw new Error(body.detail || "Authenticated session is required.");
+    }
+    return body.csrf_token;
+  };
+}
