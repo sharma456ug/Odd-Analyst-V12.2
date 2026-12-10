@@ -70,7 +70,7 @@ def test_bookmaker_settings_are_switchable_without_enabling_or_overwriting_colle
         assert switched.json()["scanning_active"] is False
         selected = next(p for p in switched.json()["providers"] if p["provider_id"] == provider_id)
         assert selected["selected"] is True
-        assert selected["adapter_status"] == "not_implemented"
+        assert selected["adapter_status"] == "not_registered"
 
         disabled = client.patch(
             "/api/v1/bookmakers",
@@ -113,3 +113,32 @@ def test_bookmaker_settings_are_switchable_without_enabling_or_overwriting_colle
                     "DELETE FROM bookmaker_profiles WHERE provider_id=?",
                     (provider_id,),
                 )
+
+
+def test_adapter_registry_endpoint_exposes_only_configuration_status():
+    with db() as conn:
+        conn.execute(
+            """INSERT INTO bookmaker_profiles
+               (provider_id, display_name, base_url, enabled)
+               VALUES ('registry_test_book', 'Registry Test', 'https://registry.example', 1)
+               ON CONFLICT(provider_id) DO NOTHING"""
+        )
+        conn.execute(
+            """INSERT INTO bookmaker_adapter_registry
+               (provider_id, adapter_version, mapping_version, access_review_status, enabled)
+               VALUES ('registry_test_book', '0.1.0', '1', 'pending', 0)
+               ON CONFLICT(provider_id) DO UPDATE SET
+                 adapter_version='0.1.0', mapping_version='1',
+                 access_review_status='pending', enabled=0"""
+        )
+    response = client.get("/api/v1/bookmakers/adapters", headers=AUTH)
+    assert response.status_code == 200
+    data = response.json()
+    assert data["secret_values_exposed"] is False
+    entry = next(p for p in data["providers"] if p["provider_id"] == "registry_test_book")
+    assert entry["access_review_status"] == "pending"
+    assert entry["enabled"] is False
+    assert "password" not in entry
+    with db() as conn:
+        conn.execute("DELETE FROM bookmaker_adapter_registry WHERE provider_id='registry_test_book'")
+        conn.execute("DELETE FROM bookmaker_profiles WHERE provider_id='registry_test_book'")
