@@ -48,7 +48,9 @@ export function mountBookmakerSettings({ root, apiFetch }) {
         <header><strong>${escapeHtml(p.display_name)}</strong><span>${p.selected ? "ACTIVE" : "AVAILABLE"}</span></header>
         <p class="provider-url">${escapeHtml(p.base_url)}</p>
         <p>Adapter: <b>${escapeHtml(p.adapter_status)}</b></p>
-        <p>Access policy: <b>${escapeHtml(p.access_status || "not_reviewed")}</b></p>
+        <p>Adapter version: <b>${escapeHtml(p.adapter_version || "not registered")}</b> · Mapping: <b>${escapeHtml(p.mapping_version || "not registered")}</b></p>
+        <p>Access review: <b>${escapeHtml(p.access_status || "not_reviewed")}</b> · Registry enabled: <b>${p.adapter_enabled ? "YES" : "NO"}</b></p>
+        <p>Server approval: <b>${p.server_access_approved ? "CONFIGURED" : "MISSING"}</b> · Host allowlist: <b>${p.host_allowlist_configured ? "CONFIGURED" : "MISSING"}</b></p>
         <p>${escapeHtml(p.access_note || "")}</p>
         ${secretRows ? `<ul>${secretRows}</ul><small>Credential values are never returned by this API.</small>` : ""}
       </article>`;
