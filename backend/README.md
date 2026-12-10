@@ -51,6 +51,10 @@ The workflow is on the development branch. GitHub scheduled workflows run from t
 - `GET /api/v1/jobs` and `POST /api/v1/jobs` — idempotent operational ledger.
 - `GET /api/v1/readiness` — reports missing components; production_ready remains false.
 
+## Vercel repository access
+
+The connected Vercel Hobby team currently cannot access this GitHub repository. A project-link attempt returned `repo_no_access`: Vercel requires admin or write access to the repository. The Vercel GitHub App must be installed/authorized on the GitHub account that owns `sharma456ug/Odd-Analyst-V12.2`, with access to this repository. After that, the project can be linked with `backend/` as its root directory. The FastAPI Python runtime is supported by Vercel, but the live API still requires the production Turso and API-token secrets.
+
 ## Hosting boundary and costs
 
 GitHub Pages serves the existing static frontend only; it does not run this Python API or Playwright. The included Render blueprint is a **test deployment template only**. Render documents that free web services spin down after 15 minutes idle, have ephemeral filesystems and are not intended for production. Turso avoids dependence on a local database file, but a sleeping API still has cold starts and is not an always-on production service.
