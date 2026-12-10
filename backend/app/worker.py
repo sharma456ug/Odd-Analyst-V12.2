@@ -12,6 +12,39 @@ API_ROOT = "https://api.football-data.org/v4"
 MAX_FIXTURES = max(100, min(int(os.getenv("SNIPER_MAX_FIXTURES", "25000")), 100000))
 WINDOW_PAST_DAYS = 2
 WINDOW_FUTURE_DAYS = 7
+JOB_LEASE_MINUTES = 10
+MAX_JOB_ATTEMPTS = 3
+
+
+def claim_job(conn: Any, job_id: int, detail: str) -> tuple[bool, str | None]:
+    """Claim queued/failed work or reclaim a lease stale for at least 10 minutes."""
+    claim = conn.execute(
+        """UPDATE job_ledger
+           SET state='running', attempts=attempts+1,
+               updated_at=CURRENT_TIMESTAMP, detail=?
+           WHERE id=? AND attempts < ? AND (
+               state IN ('queued','failed') OR
+               (state='running' AND updated_at <= datetime('now', ?))
+           )""",
+        (detail, job_id, MAX_JOB_ATTEMPTS, f"-{JOB_LEASE_MINUTES} minutes"),
+    )
+    if claim.rowcount == 1:
+        return True, None
+
+    conn.execute(
+        """UPDATE job_ledger
+           SET state='failed', updated_at=CURRENT_TIMESTAMP,
+               detail='Lease expired; maximum worker attempts exhausted'
+           WHERE id=? AND state='running' AND attempts >= ?
+             AND updated_at <= datetime('now', ?)""",
+        (job_id, MAX_JOB_ATTEMPTS, f"-{JOB_LEASE_MINUTES} minutes"),
+    )
+    current = conn.execute(
+        "SELECT state, attempts FROM job_ledger WHERE id=?", (job_id,)
+    ).fetchone()
+    if current and current["attempts"] >= MAX_JOB_ATTEMPTS and current["state"] == "failed":
+        return False, "maximum worker attempts exhausted"
+    return False, "job is already claimed or its lease has not expired"
 
 
 def normalize_match(match: dict[str, Any], fetched_at: str) -> tuple[Any, ...] | None:
@@ -105,17 +138,11 @@ def collect_fixtures() -> dict[str, Any]:
         ).fetchone()
         if job["state"] == "succeeded":
             return {"status": "skipped", "reason": "this hourly sync already succeeded"}
-        claim = conn.execute(
-            """UPDATE job_ledger
-               SET state='running', updated_at=CURRENT_TIMESTAMP, detail=?
-               WHERE id=? AND state IN ('queued','failed')""",
-            (f"Fetching {date_from} through {date_to}", job["id"]),
+        claimed, claim_reason = claim_job(
+            conn, job["id"], f"Fetching {date_from} through {date_to}"
         )
-        if claim.rowcount != 1:
-            return {
-                "status": "skipped",
-                "reason": "this hourly sync is already claimed or claim could not be verified",
-            }
+        if not claimed:
+            return {"status": "skipped", "reason": claim_reason}
 
     try:
         matches = fetch_matches(token, date_from, date_to)
@@ -266,16 +293,13 @@ def backfill_completed_history(
                 )
                 windows_done += 1
                 continue
-            claim = conn.execute(
-                """UPDATE job_ledger
-                   SET state='running', updated_at=CURRENT_TIMESTAMP, detail=?
-                   WHERE id=? AND state IN ('queued','failed')""",
-                (f"Backfilling {next_date} through {window_end}", job["id"]),
+            claimed, claim_reason = claim_job(
+                conn, job["id"], f"Backfilling {next_date} through {window_end}"
             )
-            if claim.rowcount != 1:
+            if not claimed:
                 return {
                     "status": "skipped",
-                    "reason": "historical backfill window is already claimed or claim could not be verified",
+                    "reason": claim_reason,
                     "next_date": next_date.isoformat(),
                     "windows_processed": windows_done,
                 }
