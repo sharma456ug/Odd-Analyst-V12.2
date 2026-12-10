@@ -10,6 +10,8 @@ from typing import Any
 from fastapi import Depends, FastAPI, Header, HTTPException, status
 from pydantic import BaseModel, Field, ConfigDict
 
+from app.model import predict_scoreline
+
 APP_VERSION = "12.3.0"
 DB_PATH = Path(os.getenv("SNIPER_DB_PATH", "./data/sniper.sqlite3"))
 API_TOKEN = os.getenv("SNIPER_API_TOKEN", "")
@@ -180,6 +182,14 @@ class JobRequest(BaseModel):
     job_type: str = Field(pattern=r"^(collect_fixtures)$")
 
 
+class AnalysisRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    home_xg: float = Field(ge=0.05, le=6.0, allow_inf_nan=False)
+    away_xg: float = Field(ge=0.05, le=6.0, allow_inf_nan=False)
+    rho: float = Field(default=0.0, ge=-0.2, le=0.2, allow_inf_nan=False)
+    max_goals: int = Field(default=10, ge=6, le=12)
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok", "version": APP_VERSION}
@@ -333,6 +343,20 @@ def data_summary() -> dict[str, Any]:
         "last_fixture_sync": last_sync,
         "source": "football-data.org",
     }
+
+
+@app.post("/api/v1/analyze", dependencies=[Depends(require_auth)])
+def analyze_match(payload: AnalysisRequest) -> dict[str, Any]:
+    """Calculate scoreline probabilities from explicitly supplied expected goals."""
+    try:
+        return predict_scoreline(
+            payload.home_xg,
+            payload.away_xg,
+            rho=payload.rho,
+            max_goals=payload.max_goals,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.get("/api/v1/readiness", dependencies=[Depends(require_auth)])
