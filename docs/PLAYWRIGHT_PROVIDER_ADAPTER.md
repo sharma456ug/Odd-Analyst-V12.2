@@ -12,6 +12,6 @@ Playwright remains the browser automation technology for provider integrations. 
 
 BetPawa's provider ID is explicitly blocked in this shared runtime pending written authorization. The generic Playwright engine remains available for other providers after their automated-access permission is confirmed and a provider adapter is reviewed. Credentials, if a permitted provider requires them, must be injected server-side by a separate secret manager; they are not accepted by this browser session object.
 
-The Playwright package and browser binaries are runtime dependencies to install only in the dedicated worker environment. They are not installed or launched by API request handlers. The collector must remain disabled by default and use a single bounded worker with conservative polling.
+The optional dependency is declared in `backend/requirements-browser.txt`. Install it only in the dedicated worker environment with `pip install -r backend/requirements-browser.txt`, then provision Chromium there with `python -m playwright install chromium`. Do not add it to the API runtime image or launch browsers from API request handlers. The collector must remain disabled by default and use a single bounded worker with conservative polling.
 
 Tests cover allowlisting, HTTPS-only targets, provider approval, BetPawa blocking, custom-port rejection, timeout bounds and page-budget bounds. These tests do not claim a live bookmaker connection.
