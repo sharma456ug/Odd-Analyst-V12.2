@@ -120,5 +120,5 @@ def test_worker_rejects_betpawa_adapter_at_shared_playwright_guard():
         allowed_hosts=("www.betpawa.ug",),
         access_permitted=True,
     ))
-    with pytest.raises(ProviderAccessError):
+    with pytest.raises(MarketWorkerError):
         _validate_adapter(adapter, "https://www.betpawa.ug")
