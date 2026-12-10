@@ -49,3 +49,28 @@ def test_rejects_credentials_custom_ports_and_invalid_timeout():
 def test_page_budget_is_bounded():
     with pytest.raises(ProviderAccessError):
         PlaywrightReadOnlySession(config(max_pages=11))
+
+
+def test_load_provider_config_reads_allowlist_and_limits_without_secrets():
+    config = load_provider_config("licensed_bookmaker", {
+        "BOOKMAKER_LICENSED_BOOKMAKER_ALLOWED_HOSTS": "odds.example, api.odds.example",
+        "BOOKMAKER_LICENSED_BOOKMAKER_ACCESS_APPROVED": "true",
+        "PLAYWRIGHT_HEADLESS": "false",
+        "PLAYWRIGHT_TIMEOUT_MS": "12000",
+        "PLAYWRIGHT_MAX_PAGES": "4",
+    })
+    assert config.allowed_hosts == ("odds.example", "api.odds.example")
+    assert config.access_permitted is True
+    assert config.headless is False
+    assert config.timeout_ms == 12000
+    assert config.max_pages == 4
+
+
+def test_load_provider_config_fails_closed_without_allowlist_or_bad_limits():
+    with pytest.raises(ProviderAccessError, match="allowlist"):
+        load_provider_config("licensed_bookmaker", {})
+    with pytest.raises(ProviderAccessError, match="integers"):
+        load_provider_config("licensed_bookmaker", {
+            "BOOKMAKER_LICENSED_BOOKMAKER_ALLOWED_HOSTS": "odds.example",
+            "PLAYWRIGHT_MAX_PAGES": "many",
+        })
