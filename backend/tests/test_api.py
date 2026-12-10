@@ -1,13 +1,18 @@
 import os
+import tempfile
+from pathlib import Path
 from fastapi.testclient import TestClient
 
+DB_FILE = Path(tempfile.gettempdir()) / "sniper-engine-v123-tests.sqlite3"
+if DB_FILE.exists():
+    DB_FILE.unlink()
 os.environ["SNIPER_API_TOKEN"] = "test-token"
 os.environ["APP_ENV"] = "test"
-os.environ["SNIPER_DB_PATH"] = ":memory:"
+os.environ["SNIPER_DB_PATH"] = str(DB_FILE)
+os.environ["SNIPER_WORKER_ENABLED"] = "false"
 
-from app.main import app, init_db
+from app.main import app
 
-init_db()
 client = TestClient(app)
 AUTH = {"Authorization": "Bearer test-token"}
 
@@ -55,3 +60,9 @@ def test_invalid_job_type_is_rejected():
         json={"idempotency_key": "test-job-0002", "job_type": "place_bet"},
     )
     assert response.status_code == 422
+
+
+def test_status_reports_execution_disabled():
+    response = client.get("/api/v1/status", headers=AUTH)
+    assert response.status_code == 200
+    assert response.json()["execution"]["real_money_betting"] == "disabled"
