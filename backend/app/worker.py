@@ -72,9 +72,9 @@ def fetch_matches(token: str, date_from: str, date_to: str) -> list[dict[str, An
 
 
 def collect_fixtures() -> dict[str, Any]:
-    init_db()
     if not WORKER_ENABLED:
         return {"status": "skipped", "reason": "worker is disabled; no provider request made"}
+    init_db()
     with db() as conn:
         settings = conn.execute(
             "SELECT autopilot_enabled FROM system_settings WHERE id=1"
