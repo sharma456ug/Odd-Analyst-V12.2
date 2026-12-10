@@ -34,10 +34,10 @@ The first live test must be read-only and limited to one approved provider, one 
 
 ## Current blockers
 
-- CI run evidence is still absent for the latest branch head.
+- CI run evidence is still absent for the latest branch head. The workflow-only bootstrap PR must be merged into `main` before GitHub can run the V12.4 pull-request workflow; then manually dispatch Backend CI on the V12.4 branch or push a new commit.
 - A clean-checkout test run has not been performed in the available development environment.
 - Production/non-production Turso credentials and football-data.org token have not been configured or verified.
-- No authorized non-BetPawa live market adapter exists.
+- No market-data provider has been approved or integrated. OddsRelay is a researched Uganda-coverage candidate only; its personal-use/business licence boundary must be confirmed before adoption.
 - Worker deployment and live provider reconciliation have not been performed.
 - Browser-session and same-origin static-host code are implemented, but host secrets, deployment, edge rate limiting and security verification remain incomplete.
 - Production deployment is intentionally not performed.
