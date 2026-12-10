@@ -35,6 +35,8 @@ The browser adapter must convert each observed event and market into a provider-
 - home_team, away_team, event_status
 - market_key, market_name, selection_key, selection_name
 - decimal_odds, observed_at_utc, source_url
+
+Provider adapters may instead submit `provider_market_name`, `provider_selection_name`, and (for totals) `market_line`. The ingestion layer maps these exact labels through the versioned provider-market mapping table before persistence. Unknown labels are rejected. Total-goals lines are encoded into the stored key (for example `over_under_2_5`) so different lines cannot be compared as if they were the same market.
 - source_event_updated_at (when available)
 
 Validation:
