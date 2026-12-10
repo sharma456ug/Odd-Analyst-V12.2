@@ -6,6 +6,8 @@ adapter must extract page data and pass it here after site-access review.
 from __future__ import annotations
 
 import math
+import re
+from urllib.parse import urlparse
 from datetime import datetime, timezone
 from typing import Any
 
@@ -24,6 +26,8 @@ def normalize_market_observation(
     """
     if not isinstance(raw, dict):
         raise MarketRecordError("market observation must be an object")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{1,47}", provider):
+        raise MarketRecordError("provider identifier is invalid")
 
     required = (
         "event_id", "market_key", "selection_key", "competition",
@@ -43,6 +47,12 @@ def normalize_market_observation(
         raise MarketRecordError("decimal_odds must be numeric") from exc
     if not math.isfinite(odds) or odds <= 1.0 or odds > 10000:
         raise MarketRecordError("decimal_odds must be finite and between 1 and 10000")
+
+    source = urlparse(str(raw["source_url"]))
+    if source.scheme != "https" or not source.hostname or source.username or source.password:
+        raise MarketRecordError("source_url must be an HTTPS URL without embedded credentials")
+    if len(str(raw["source_url"])) > 1000:
+        raise MarketRecordError("source_url is too long")
 
     observed = str(raw["observed_at_utc"]).replace("Z", "+00:00")
     kickoff = str(raw["kickoff_utc"]).replace("Z", "+00:00")
