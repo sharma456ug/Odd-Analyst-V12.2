@@ -3,7 +3,7 @@ from __future__ import annotations
 import hmac
 import os
 import sqlite3
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +17,14 @@ APP_ENV = os.getenv("APP_ENV", "production")
 WORKER_ENABLED = os.getenv("SNIPER_WORKER_ENABLED", "false").lower() == "true"
 MAX_DB_MB = max(32, min(int(os.getenv("SNIPER_MAX_DB_MB", "256")), 2048))
 
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    init_db()
+    yield
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="Sniper Engine API",
     version=APP_VERSION,
     description="Private control-plane API. Collection and analysis are separated from real-money execution.",
@@ -78,11 +85,6 @@ def init_db() -> None:
             DELETE FROM job_ledger WHERE id NOT IN
             (SELECT id FROM job_ledger ORDER BY id DESC LIMIT 5000)
         """)
-
-
-@app.on_event("startup")
-def startup() -> None:
-    init_db()
 
 
 def require_auth(authorization: str | None = Header(default=None)) -> None:
