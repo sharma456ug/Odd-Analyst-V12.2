@@ -328,13 +328,11 @@ def patch_settings(payload: SettingsPatch) -> dict[str, Any]:
 
 
 def _bookmaker_secret_status(provider_id: str) -> dict[str, bool]:
+    # BetPawa Uganda's published terms prohibit automated scripts/bots and
+    # AI-system development/validation using site content. Do not configure
+    # or expose credentials for an automated collector.
     if provider_id == "betpawa_ug":
-        return {
-            "username_configured": bool(os.getenv("BETPAWA_USERNAME")),
-            "password_configured": bool(os.getenv("BETPAWA_PASSWORD")),
-            "base_url_configured": bool(os.getenv("BETPAWA_BASE_URL", "https://www.betpawa.ug")),
-            "headless_configured": bool(os.getenv("PLAYWRIGHT_HEADLESS", "true")),
-        }
+        return {}
     prefix = "BOOKMAKER_" + re.sub(r"[^A-Z0-9]", "_", provider_id.upper())
     return {
         "username_configured": bool(os.getenv(prefix + "_USERNAME")),
@@ -359,7 +357,19 @@ def get_bookmaker_settings() -> dict[str, Any]:
             **profile,
             "enabled": bool(profile["enabled"]),
             "selected": provider_id == settings["active_provider_id"],
-            "adapter_status": "not_implemented",
+            "adapter_status": (
+                "blocked_by_published_terms" if provider_id == "betpawa_ug"
+                else "not_implemented"
+            ),
+            "access_status": (
+                "automated_access_prohibited" if provider_id == "betpawa_ug"
+                else "not_reviewed"
+            ),
+            "access_note": (
+                "Published terms prohibit automated scripts/bots and AI-system development or validation using site content."
+                if provider_id == "betpawa_ug" else
+                "Confirm provider permission and licence before implementing collection."
+            ),
             "secrets": _bookmaker_secret_status(provider_id),
         })
     return {
