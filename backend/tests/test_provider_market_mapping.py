@@ -21,7 +21,7 @@ def test_maps_btts():
 
 def test_totals_require_and_preserve_exact_line():
     mapped = map_provider_market("Over/Under", "Over", line=2.5)
-    assert mapped["market_key"] == "over_under"
+    assert mapped["market_key"] == "over_under_2_5"
     assert mapped["selection_key"] == "over"
     assert mapped["line"] == "2.5"
     with pytest.raises(MarketMappingError):
