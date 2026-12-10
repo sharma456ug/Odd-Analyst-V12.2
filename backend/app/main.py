@@ -11,6 +11,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, status
 from pydantic import BaseModel, Field, ConfigDict
 
 from app.model import predict_scoreline
+from app.features import estimate_expected_goals
 
 APP_VERSION = "12.3.0"
 DB_PATH = Path(os.getenv("SNIPER_DB_PATH", "./data/sniper.sqlite3"))
@@ -357,6 +358,51 @@ def analyze_match(payload: AnalysisRequest) -> dict[str, Any]:
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/fixtures/{match_id}/estimate", dependencies=[Depends(require_auth)])
+def estimate_fixture(match_id: int) -> dict[str, Any]:
+    """Estimate xG using only earlier completed fixtures in the same competition."""
+    with db() as conn:
+        target = conn.execute(
+            "SELECT match_id, competition_code, utc_date, status, home_team, away_team "
+            "FROM fixtures WHERE match_id=?",
+            (match_id,),
+        ).fetchone()
+        if not target:
+            raise HTTPException(status_code=404, detail="Fixture not found")
+        if not target["competition_code"]:
+            raise HTTPException(status_code=409, detail="Fixture has no competition code")
+        history = conn.execute(
+            "SELECT home_team, away_team, home_score, away_score, status, utc_date "
+            "FROM fixtures WHERE competition_code=? AND status='FINISHED' "
+            "AND utc_date < ? AND home_score IS NOT NULL AND away_score IS NOT NULL "
+            "ORDER BY utc_date DESC LIMIT 500",
+            (target["competition_code"], target["utc_date"]),
+        ).fetchall()
+
+    estimate = estimate_expected_goals(
+        history, target["home_team"], target["away_team"]
+    )
+    if not estimate["ready"]:
+        return {
+            "match_id": match_id,
+            "fixture": target,
+            "estimate": estimate,
+            "probability_analysis": None,
+        }
+    try:
+        probabilities = predict_scoreline(
+            estimate["home_xg"], estimate["away_xg"]
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {
+        "match_id": match_id,
+        "fixture": target,
+        "estimate": estimate,
+        "probability_analysis": probabilities,
+    }
 
 
 @app.get("/api/v1/readiness", dependencies=[Depends(require_auth)])
