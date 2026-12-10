@@ -1044,7 +1044,7 @@ def readiness() -> dict[str, Any]:
     turso_configured = bool(TURSO_DATABASE_URL and TURSO_AUTH_TOKEN)
     fixture_source_configured = bool(os.getenv("FOOTBALL_DATA_TOKEN"))
     browser_session_configured = all((
-        os.getenv("SNIPER_SESSION_SECRET", "").encode("utf-8").__len__() >= 32,
+        len(os.getenv("SNIPER_SESSION_SECRET", "").encode("utf-8")) >= 32,
         bool(os.getenv("SNIPER_WEB_PASSWORD_HASH")),
         bool(os.getenv("SNIPER_WEB_ORIGIN")),
         bool(API_TOKEN),
