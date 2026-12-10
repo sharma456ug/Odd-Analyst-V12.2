@@ -44,3 +44,13 @@ def test_rejects_missing_timezone():
 def test_marks_unknown_status_as_unknown():
     item = normalize_market_observation(sample(selection_status="unexpected"))
     assert item["selection_status"] == "UNKNOWN"
+
+
+def test_rejects_non_https_source_url():
+    with pytest.raises(MarketRecordError):
+        normalize_market_observation(sample(source_url="http://example.com/market"))
+
+
+def test_rejects_invalid_provider_identifier():
+    with pytest.raises(MarketRecordError):
+        normalize_market_observation(sample(), provider="../bad")
