@@ -180,3 +180,23 @@ The backend fixture feed does not contain bookmaker prices. Therefore:
 - Keep legacy localStorage history and backend prediction/grade records separate until an idempotent reconciliation design and backup/rollback tests exist.
 
 The shared Command Centre currently exposes the backend pipeline beside the provider and market panels. It does not yet call the legacy engine's lexical state or ICB bus. That final adapter is deliberately blocked on the secure same-origin session/BFF bridge and a reproducible compatibility test. This avoids corrupting the user's existing strategy, tracker, bankroll and learning history.
+
+
+## Legacy candidate compatibility preview (V12.4)
+
+A read-only backend projection is now available at:
+
+- `GET /api/v1/fixtures/{match_id}/legacy-candidate?freshness_minutes=15`
+
+It returns a legacy-shaped candidate only when one and the same provider has all four required, active, valid, fresh selections:
+
+- `1x2:home` → `odds.home`
+- `1x2:draw` → `odds.draw`
+- `1x2:away` → `odds.away`
+- `over_under_2_5:over` → `odds.o25`
+
+Quotes from different bookmakers are never combined. Missing, stale, future-dated, suspended, closed or invalid selections block the candidate. Fixture kickoff is normalized to UTC before exact event-key matching. The result includes backend fixture ID, provider ID, provider event IDs, timestamps and source URLs for every required selection.
+
+This endpoint is preview-only. It does not insert a game into the browser's `games` array, alter `localStorage`, call `getPred()`, create prediction-memory entries, update trackers, or change bankroll/strategy state. The legacy UI remains untouched until the secure host bridge, explicit user review, compatibility checks and rollback behavior are implemented and tested.
+
+The canonical market keys above are an adapter contract, not a claim that BetPawa or any other live provider has been inspected or verified to expose those exact identifiers. Provider-specific mapping must be explicit and tested before collection is enabled.
