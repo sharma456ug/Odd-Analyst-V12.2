@@ -27,7 +27,7 @@ This document is a deployment checklist. It does not contain credentials. Never 
 
 ## 3. Candidate Uganda odds feed: OddsRelay
 
-Research snapshot (10 December 2026): OddsRelay documents an Uganda (`ug`) region and lists eight bookmakers with football coverage: BangBet, Betika, betPawa, Fortebet Uganda, Gal Sport Betting, KBet, MSport and Premier Bet Uganda. Uganda is a raw-odds region (not a matched-odds region) with historical odds, in-play prices and event state; there are no exchanges in that region. The API documents nested bookmaker prices and an API key sent in an Authorization header. Its free tier is documented as 50,000 tokens for 14 days without a card. Coverage can change and is not a guarantee that every event or market is available.
+Research snapshot (10 December 2026): OddsRelay documents an Uganda (`ug`) region and lists eight bookmakers with football coverage: BangBet, Betika, betPawa, Fortebet Uganda, Gal Sport Betting, KBet, MSport and Premier Bet Uganda. Uganda is a raw-odds region (not a matched-odds region) with historical odds, in-play prices and event state; there are no exchanges in that region. The API documents nested bookmaker prices and an API key sent in an Authorization header. Its free tier is documented as 50,000 tokens for 14 days without a card. The provider's terms say the trial starts on the first data request and explicitly count a free quote as that first request. Do not run the OddsRelay quote preflight until you intentionally want to start the trial. Coverage can change and is not a guarantee that every event or market is available.
 
 Official references:
 - https://oddsrelay.io/coverage/uganda
@@ -40,7 +40,7 @@ This is a candidate only, not an approved or integrated provider. Important lice
 - create an account and review the current API/data terms and permitted retention/use, including clauses 4–5 and the Acceptable Use Policy;
 - confirm the Uganda region, target bookmakers, required markets and expected token cost in the provider dashboard;
 - confirm the provider's source provenance and whether the desired bookmaker feeds are available on the selected plan;
-- after approval and key creation, set `ODDSRELAY_KEY` in the worker secret manager and run `python -m app.setup_diagnostics`; its OddsRelay check uses `quote=true` only and does not request a priced odds board;
+- after approval and key creation, set `ODDSRELAY_KEY` in the worker secret manager. The diagnostics script skips the quote unless `ODDSRELAY_PREFLIGHT_APPROVED=true`; the manual workflow asks `start_oddsrelay_trial=yes` before making the free quote request. That quote does not retrieve a priced odds board, but it starts the trial if it is the first request;
 - approve the provider explicitly for this application.
 
 If adopted, use an API adapter with `ODDSRELAY_KEY` on the server/worker only. Do not automate bookmaker websites to obtain the same data. The existing Playwright framework remains a separate, disabled option for other sources only where their terms and written permissions allow automated access.
