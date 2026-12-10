@@ -65,6 +65,15 @@ def persist_market_observations(
         raise ValueError("max_rows must be between 1 and MAX_MARKET_SNAPSHOTS")
     inserted = 0
     for item in observations:
+        existing = conn.execute(
+            """SELECT id FROM market_snapshots
+               WHERE provider_id=? AND event_id=? AND market_key=?
+                 AND selection_key=? AND observed_at_utc=?""",
+            (
+                item["provider"], item["event_id"], item["market_key"],
+                item["selection_key"], item["observed_at_utc"],
+            ),
+        ).fetchone()
         conn.execute(
             """INSERT OR IGNORE INTO market_snapshots (
                 provider_id, event_key, event_id, competition, kickoff_utc,
@@ -81,18 +90,7 @@ def persist_market_observations(
                 item["source_url"], item.get("source_event_updated_at"),
             ),
         )
-        # Cursor rowcount is not exposed consistently by the SQLite/Turso adapter.
-        # Re-read the unique key to count persisted records deterministically.
-        row = conn.execute(
-            """SELECT id FROM market_snapshots
-               WHERE provider_id=? AND event_id=? AND market_key=?
-                 AND selection_key=? AND observed_at_utc=?""",
-            (
-                item["provider"], item["event_id"], item["market_key"],
-                item["selection_key"], item["observed_at_utc"],
-            ),
-        ).fetchone()
-        if row:
+        if not existing:
             inserted += 1
 
     total = conn.execute("SELECT COUNT(*) AS n FROM market_snapshots").fetchone()["n"]
@@ -106,8 +104,8 @@ def persist_market_observations(
         )
     return {
         "accepted": len(observations),
-        "persisted_or_duplicate": inserted,
-        "new_rows": max(0, len(observations) - (len(observations) if inserted == len(observations) else 0)),
+        "new_rows": inserted,
+        "duplicates": len(observations) - inserted,
         "retained": min(int(total), max_rows),
         "removed_for_capacity": removed,
     }
