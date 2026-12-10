@@ -101,3 +101,38 @@ def test_suspended_selection_excludes_provider(conn):
         now_utc=datetime(2026, 12, 10, 10, 5, tzinfo=timezone.utc),
     )
     assert result["providers"][0]["status"] == "suspended_or_closed_selection"
+
+
+def test_future_dated_market_quotes_are_excluded(conn):
+    persist_market_observations(conn, [
+        observation("home", 2.0, "2026-12-10T10:08:00Z"),
+        observation("draw", 4.0, "2026-12-10T10:08:00Z"),
+        observation("away", 4.0, "2026-12-10T10:08:00Z"),
+    ])
+    result = align_model_with_market(
+        conn, fixture(), model(),
+        now_utc=datetime(2026, 12, 10, 10, 5, tzinfo=timezone.utc),
+    )
+    assert result["providers"][0]["status"] == "future_dated_market_observation"
+
+
+@pytest.mark.parametrize("probabilities", [
+    {"home_win": 0.7, "draw": 0.2, "away_win": 0.2},
+    {"home_win": float("nan"), "draw": 0.0, "away_win": 1.0},
+    {"home_win": 1.1, "draw": -0.1, "away_win": 0.0},
+    {"home_win": "not-a-number", "draw": 0.0, "away_win": 1.0},
+])
+def test_invalid_model_probabilities_are_rejected(conn, probabilities):
+    with pytest.raises(ValueError):
+        align_model_with_market(
+            conn, fixture(), probabilities,
+            now_utc=datetime(2026, 12, 10, 10, 5, tzinfo=timezone.utc),
+        )
+
+
+def test_naive_now_timestamp_is_rejected(conn):
+    with pytest.raises(ValueError, match="timezone-aware"):
+        align_model_with_market(
+            conn, fixture(), model(),
+            now_utc=datetime(2026, 12, 10, 10, 5),
+        )
