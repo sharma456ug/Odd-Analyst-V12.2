@@ -2,7 +2,7 @@ name: Backend CI
 
 on:
   push:
-    branches: [main, v12.3-autopilot-foundation, v12.4-market-intelligence-foundation]
+    branches: [v12.3-autopilot-foundation, v12.4-market-intelligence-foundation]
     paths:
       - "backend/**"
       - "frontend/**"
