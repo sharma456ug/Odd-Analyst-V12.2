@@ -16,6 +16,8 @@ from pydantic import BaseModel, Field, ConfigDict
 from app.model import predict_scoreline
 from app.features import estimate_expected_goals
 from app.evaluation import evaluate_walk_forward
+from app.market_ingest import MarketRecordError, normalize_market_observation
+from app.market_store import ensure_market_schema, persist_market_observations, compare_latest_market_prices
 
 APP_VERSION = "12.4.0"
 DB_PATH = Path(os.getenv("SNIPER_DB_PATH", "./data/sniper.sqlite3"))
@@ -24,6 +26,7 @@ APP_ENV = os.getenv("APP_ENV", "production")
 WORKER_ENABLED = os.getenv("SNIPER_WORKER_ENABLED", "false").lower() == "true"
 MAX_DB_MB = max(32, min(int(os.getenv("SNIPER_MAX_DB_MB", "256")), 2048))
 MAX_PREDICTIONS = max(100, min(int(os.getenv("SNIPER_MAX_PREDICTIONS", "25000")), 100000))
+MAX_MARKET_SNAPSHOTS = max(1000, min(int(os.getenv("SNIPER_MAX_MARKET_SNAPSHOTS", "100000")), 100000))
 TURSO_DATABASE_URL = os.getenv("TURSO_DATABASE_URL", "")
 TURSO_AUTH_TOKEN = os.getenv("TURSO_AUTH_TOKEN", "")
 
@@ -175,6 +178,7 @@ def init_db() -> None:
         ]
         for statement in statements:
             conn.execute(statement)
+        ensure_market_schema(conn)
         conn.execute("INSERT OR IGNORE INTO system_settings (id) VALUES (1)")
         conn.execute("INSERT OR IGNORE INTO bookmaker_settings (id) VALUES (1)")
         conn.execute(
@@ -234,6 +238,12 @@ class BookmakerProfileCreate(BaseModel):
     provider_id: str = Field(min_length=2, max_length=48, pattern=r"^[a-z0-9][a-z0-9_-]*$")
     display_name: str = Field(min_length=2, max_length=80)
     base_url: str = Field(min_length=9, max_length=240)
+
+
+class MarketObservationBatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    provider_id: str = Field(min_length=2, max_length=48, pattern=r"^[a-z0-9][a-z0-9_-]*$")
+    observations: list[dict[str, Any]] = Field(min_length=1, max_length=250)
 
 
 class JobRequest(BaseModel):
@@ -413,6 +423,61 @@ def register_bookmaker(payload: BookmakerProfileCreate) -> dict[str, Any]:
             (payload.provider_id, payload.display_name.strip(), payload.base_url.rstrip("/")),
         )
     return get_bookmaker_settings()
+
+
+@app.post("/api/v1/markets/observations", status_code=201, dependencies=[Depends(require_auth)])
+def ingest_market_observations(payload: MarketObservationBatch) -> dict[str, Any]:
+    with db() as conn:
+        profile = conn.execute(
+            "SELECT enabled FROM bookmaker_profiles WHERE provider_id=?",
+            (payload.provider_id,),
+        ).fetchone()
+        if not profile or not profile["enabled"]:
+            raise HTTPException(status_code=422, detail="Bookmaker profile is not registered or enabled.")
+
+        normalized = []
+        for index, raw in enumerate(payload.observations):
+            try:
+                normalized.append(normalize_market_observation(raw, provider=payload.provider_id))
+            except MarketRecordError as exc:
+                raise HTTPException(
+                    status_code=422,
+                    detail={"observation_index": index, "reason": str(exc)},
+                ) from exc
+
+        result = persist_market_observations(
+            conn, normalized, max_rows=MAX_MARKET_SNAPSHOTS
+        )
+    return {
+        "status": "stored",
+        "provider_id": payload.provider_id,
+        **result,
+        "max_retained_snapshots": MAX_MARKET_SNAPSHOTS,
+        "probabilities_inferred": False,
+    }
+
+
+@app.get("/api/v1/markets/compare", dependencies=[Depends(require_auth)])
+def compare_market_prices(limit: int = 100) -> dict[str, Any]:
+    limit = max(1, min(limit, 200))
+    with db() as conn:
+        comparison = compare_latest_market_prices(conn, limit=limit)
+        storage = conn.execute(
+            "SELECT COUNT(*) AS retained, MAX(observed_at_utc) AS latest_observation "
+            "FROM market_snapshots"
+        ).fetchone()
+        providers = conn.execute(
+            "SELECT COUNT(DISTINCT provider_id) AS n FROM market_snapshots"
+        ).fetchone()["n"]
+    return {
+        **comparison,
+        "storage": {
+            "retained_snapshots": storage["retained"],
+            "max_snapshots": MAX_MARKET_SNAPSHOTS,
+            "providers_with_data": providers,
+            "latest_observation_utc": storage["latest_observation"],
+        },
+    }
 
 
 @app.post("/api/v1/jobs", status_code=202, dependencies=[Depends(require_auth)])
