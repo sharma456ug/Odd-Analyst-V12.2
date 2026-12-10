@@ -25,10 +25,13 @@ def claim_job(conn: Any, job_id: int, detail: str) -> tuple[bool, str | None]:
            WHERE id=? AND attempts < ? AND (
                state IN ('queued','failed') OR
                (state='running' AND updated_at <= datetime('now', ?))
-           )""",
+           )
+           RETURNING id, attempts""",
         (detail, job_id, MAX_JOB_ATTEMPTS, f"-{JOB_LEASE_MINUTES} minutes"),
     )
-    if claim.rowcount == 1:
+    # RETURNING confirms the conditional update without relying on driver-specific
+    # rowcount semantics (which may be unavailable through a serverless adapter).
+    if claim.fetchone() is not None:
         return True, None
 
     conn.execute(
