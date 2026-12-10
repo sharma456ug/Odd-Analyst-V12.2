@@ -54,6 +54,8 @@ def quote_oddsrelay(client: Any = httpx) -> dict[str, Any]:
     key = os.getenv("ODDSRELAY_KEY", "")
     if not key:
         return {"configured": False, "authenticated": False, "authorized": False, "quote_checked": False}
+    if os.getenv("ODDSRELAY_PREFLIGHT_APPROVED", "false").lower() != "true":
+        return {"configured": True, "authenticated": False, "authorized": False, "quote_checked": False, "reason": "explicit_approval_required_trial_starts"}
     try:
         response = client.get(
             "https://api.oddsrelay.io/v2/odds/raw",
@@ -89,7 +91,7 @@ def main_check() -> int:
     }
     print(json.dumps(result, sort_keys=True))
     oddsrelay = result["oddsrelay_quote"]
-    oddsrelay_ok = not oddsrelay["configured"] or oddsrelay["authorized"]
+    oddsrelay_ok = not oddsrelay["configured"] or not oddsrelay["quote_checked"] or oddsrelay["authorized"]
     required_ok = result["database"]["connected"] and result["football_data"]["authenticated"] and oddsrelay_ok
     return 0 if required_ok else 1
 
