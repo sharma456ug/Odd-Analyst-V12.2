@@ -97,3 +97,33 @@ def test_fixture_normalization():
 
 def test_fixture_normalization_rejects_incomplete_payload():
     assert normalize_match({"id": "bad"}, "now") is None
+
+
+def test_fixture_list_is_authenticated_and_bounded(client):
+    from app.main import db
+    with db() as conn:
+        conn.execute(
+            """INSERT OR REPLACE INTO fixtures
+               (match_id, competition_code, utc_date, status, home_team, away_team,
+                home_score, away_score, source_updated_at, fetched_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (987654, "PL", "2026-12-11T18:00:00Z", "SCHEDULED",
+             "Test Home", "Test Away", None, None, "2026-12-10T00:00:00Z",
+             "2026-12-10T00:00:00Z"),
+        )
+    assert client.get("/api/v1/fixtures").status_code == 401
+    response = client.get("/api/v1/fixtures?date_from=2026-12-11&limit=999", headers=AUTH)
+    assert response.status_code == 200
+    assert response.json()["count"] == 1
+    assert response.json()["items"][0]["match_id"] == 987654
+
+
+def test_fixture_date_filter_rejects_invalid_date(client):
+    response = client.get("/api/v1/fixtures?date_from=not-a-date", headers=AUTH)
+    assert response.status_code == 400
+
+
+def test_dashboard_summary_counts_fixtures(client):
+    response = client.get("/api/v1/summary", headers=AUTH)
+    assert response.status_code == 200
+    assert response.json()["fixtures_total"] >= 1
