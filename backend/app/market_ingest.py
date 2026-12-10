@@ -16,6 +16,47 @@ class MarketRecordError(ValueError):
     """Raised when an observed market record is incomplete or invalid."""
 
 
+_TEXT_LIMITS = {
+    "event_id": 128,
+    "competition": 120,
+    "home_team": 120,
+    "away_team": 120,
+    "market_key": 64,
+    "market_name": 120,
+    "selection_key": 64,
+    "selection_name": 120,
+}
+
+
+def _required_text(raw: dict[str, Any], key: str, max_length: int) -> str:
+    value = raw.get(key)
+    if not isinstance(value, str):
+        raise MarketRecordError(f"{key} must be a string")
+    value = value.strip()
+    if not value:
+        raise MarketRecordError(f"{key} must not be empty")
+    if len(value) > max_length:
+        raise MarketRecordError(f"{key} exceeds {max_length} characters")
+    if any(ord(char) < 32 for char in value):
+        raise MarketRecordError(f"{key} contains control characters")
+    return value
+
+
+def _timestamp(value: Any, field: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise MarketRecordError(f"{field} must be an ISO-8601 timestamp")
+    value = value.strip()
+    if value.endswith("Z"):
+        value = value[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise MarketRecordError(f"{field} must be an ISO-8601 timestamp") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise MarketRecordError(f"{field} must include a timezone")
+    return parsed.astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
 def normalize_market_observation(
     raw: dict[str, Any], *, provider: str = "betpawa_ug"
 ) -> dict[str, Any]:
@@ -26,19 +67,17 @@ def normalize_market_observation(
     """
     if not isinstance(raw, dict):
         raise MarketRecordError("market observation must be an object")
-    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{1,47}", provider):
+    if not isinstance(provider, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{1,47}", provider):
         raise MarketRecordError("provider identifier is invalid")
 
-    required = (
-        "event_id", "market_key", "selection_key", "competition",
-        "kickoff_utc", "home_team", "away_team", "market_name",
-        "selection_name", "decimal_odds", "observed_at_utc", "source_url",
-    )
-    missing = [key for key in required if raw.get(key) in (None, "")]
-    if missing:
-        raise MarketRecordError("missing required fields: " + ", ".join(missing))
+    fields = {
+        key: _required_text(raw, key, limit)
+        for key, limit in _TEXT_LIMITS.items()
+    }
+    kickoff_utc = _timestamp(raw.get("kickoff_utc"), "kickoff_utc")
+    observed_utc = _timestamp(raw.get("observed_at_utc"), "observed_at_utc")
 
-    odds = raw["decimal_odds"]
+    odds = raw.get("decimal_odds")
     if isinstance(odds, bool):
         raise MarketRecordError("decimal_odds must be a finite number greater than 1")
     try:
@@ -48,43 +87,45 @@ def normalize_market_observation(
     if not math.isfinite(odds) or odds <= 1.0 or odds > 10000:
         raise MarketRecordError("decimal_odds must be finite and between 1 and 10000")
 
-    source = urlparse(str(raw["source_url"]))
-    if source.scheme != "https" or not source.hostname or source.username or source.password:
-        raise MarketRecordError("source_url must be an HTTPS URL without embedded credentials")
-    if len(str(raw["source_url"])) > 1000:
+    source_url = raw.get("source_url")
+    if not isinstance(source_url, str):
+        raise MarketRecordError("source_url must be a string")
+    source_url = source_url.strip()
+    if len(source_url) > 1000:
         raise MarketRecordError("source_url is too long")
-
-    observed = str(raw["observed_at_utc"]).replace("Z", "+00:00")
-    kickoff = str(raw["kickoff_utc"]).replace("Z", "+00:00")
+    source = urlparse(source_url)
     try:
-        observed_dt = datetime.fromisoformat(observed)
-        kickoff_dt = datetime.fromisoformat(kickoff)
-    except ValueError as exc:
-        raise MarketRecordError("timestamps must be ISO-8601") from exc
-    if observed_dt.tzinfo is None or kickoff_dt.tzinfo is None:
-        raise MarketRecordError("timestamps must include a timezone")
-    observed_utc = observed_dt.astimezone(timezone.utc).isoformat(timespec="seconds")
-    kickoff_utc = kickoff_dt.astimezone(timezone.utc).isoformat(timespec="seconds")
+        valid_port = source.port in (None, 443)
+    except ValueError:
+        valid_port = False
+    if (
+        source.scheme != "https" or not source.hostname or source.username
+        or source.password or not valid_port
+    ):
+        raise MarketRecordError("source_url must be a public HTTPS URL without credentials or a custom port")
 
     status = str(raw.get("selection_status", "ACTIVE")).strip().upper()
     if status not in {"ACTIVE", "SUSPENDED", "CLOSED", "SETTLED", "UNKNOWN"}:
         status = "UNKNOWN"
+    event_status = str(raw.get("event_status", "UNKNOWN")).strip().upper()
+    if not event_status or len(event_status) > 32:
+        event_status = "UNKNOWN"
 
     return {
         "provider": provider,
-        "event_id": str(raw["event_id"]).strip(),
-        "competition": str(raw["competition"]).strip(),
+        "event_id": fields["event_id"],
+        "competition": fields["competition"],
         "kickoff_utc": kickoff_utc,
-        "home_team": str(raw["home_team"]).strip(),
-        "away_team": str(raw["away_team"]).strip(),
-        "event_status": str(raw.get("event_status", "UNKNOWN")).strip().upper(),
-        "market_key": str(raw["market_key"]).strip(),
-        "market_name": str(raw["market_name"]).strip(),
-        "selection_key": str(raw["selection_key"]).strip(),
-        "selection_name": str(raw["selection_name"]).strip(),
+        "home_team": fields["home_team"],
+        "away_team": fields["away_team"],
+        "event_status": event_status,
+        "market_key": fields["market_key"],
+        "market_name": fields["market_name"],
+        "selection_key": fields["selection_key"],
+        "selection_name": fields["selection_name"],
         "decimal_odds": odds,
         "selection_status": status,
         "observed_at_utc": observed_utc,
-        "source_url": str(raw["source_url"]).strip(),
+        "source_url": source_url,
         "source_event_updated_at": raw.get("source_event_updated_at"),
     }
