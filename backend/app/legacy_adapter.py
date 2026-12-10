@@ -90,7 +90,6 @@ def build_legacy_candidate(
             rejected.append({"provider_id": provider, "reason": "incomplete_required_markets", "missing": missing})
             continue
 
-        timestamps = {}
         invalid = []
         for key, row in selected.items():
             try:
@@ -99,7 +98,6 @@ def build_legacy_candidate(
                 if parsed.tzinfo is None or parsed.utcoffset() is None:
                     raise ValueError
                 parsed = parsed.astimezone(timezone.utc)
-                timestamps[key] = parsed
                 if parsed < cutoff or parsed > now + timedelta(minutes=2):
                     invalid.append(f"{key[0]}:{key[1]}:timestamp")
                 if row["selection_status"] != "ACTIVE":
@@ -140,6 +138,7 @@ def build_legacy_candidate(
             "provenance": {
                 "backend_fixture_id": fixture["match_id"],
                 "provider_id": provider,
+                "active_provider_id": active_provider,
                 "event_key": event_key,
                 "quote_metadata": quote_metadata,
                 "freshness_minutes": freshness_minutes,
