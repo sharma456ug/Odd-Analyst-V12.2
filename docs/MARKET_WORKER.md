@@ -28,3 +28,15 @@ For provider ID `licensed_bookmaker`, configure these values only in the worker'
 - `PLAYWRIGHT_HEADLESS=true`, `PLAYWRIGHT_TIMEOUT_MS=15000`, `PLAYWRIGHT_MAX_PAGES=10`.
 
 The adapter registry row must be inserted by a controlled release operation after a documented access review. No public route accepts an access approval or credential value. The API status endpoint reports presence flags only.
+
+
+## In-process adapter registry
+
+`backend/app/provider_registry.py` provides an explicit in-process allowlist. Trusted worker startup code must import a reviewed adapter and call `register_provider_adapter(adapter, adapter_version=..., mapping_version=...)`. The worker then requires:
+
+- The exact adapter instance is registered for the selected provider.
+- Its adapter and mapping versions exactly match the persistent reviewed registry row.
+- The persistent row is verified and enabled.
+- Server-side access approval and the exact host allowlist match.
+
+There is no dynamic module import, user-supplied Python, API-based adapter registration, or fallback to another bookmaker. No adapter is registered by default, so the worker remains inert until a reviewed adapter is shipped in a controlled release. BetPawa registration is rejected by the in-process registry as well as the browser guard.
