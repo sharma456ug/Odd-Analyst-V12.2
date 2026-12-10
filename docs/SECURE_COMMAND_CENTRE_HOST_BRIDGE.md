@@ -40,9 +40,10 @@ The BFF must proxy only the explicit `/api/v1/` allowlist. It must not be an ope
 - Browser bridge helper: implemented; unit tests added.
 - Host session / CSRF issuer: implemented in FastAPI; configuration and deployment pending.
 - Server-side token injection: implemented as same-origin middleware; edge rate limiting and host security review pending.
-- Login bootstrap entrypoint: implemented; not mounted into the existing GitHub Pages UI.
+- Login bootstrap entrypoint: implemented; mounted by the FastAPI static host for same-origin deployments, not by GitHub Pages.
+- Same-origin static host: implemented; deployment and end-to-end verification pending.
 - FastAPI bearer-token verification: existing and unchanged.
-- GitHub Pages integration: intentionally not mounted.
+- GitHub Pages integration: intentionally not mounted; the FastAPI-hosted root page injects the login-gated Command Centre without rewriting the legacy UI.
 - Production deployment: not authorized and not performed.
 
 A local or CI test of the browser helper does not prove that a host session, BFF, database,
