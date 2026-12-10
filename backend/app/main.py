@@ -937,6 +937,7 @@ def readiness() -> dict[str, Any]:
         "market_comparison_api": "implemented_awaiting_live_provider_data",
         "model_market_alignment": "implemented_waiting_for_fresh_complete_market_data",
         "command_centre_composition": "implemented_not_mounted_auth_bridge_pending",
+        "legacy_engine_adapter": "read_only_candidate_preview_implemented_not_mounted",
         "real_money_execution": "disabled",
         "production_ready": False,
     }
