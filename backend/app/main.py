@@ -1041,6 +1041,29 @@ def backfill_status() -> dict[str, Any]:
     }
 
 
+@app.get("/api/v1/readiness/live", dependencies=[Depends(require_auth)])
+def live_readiness() -> dict[str, Any]:
+    """Perform a bounded read-only database check; never equate configured secrets with connectivity."""
+    try:
+        with db() as conn:
+            row = conn.execute("SELECT 1 AS ok").fetchone()
+        connected = bool(row and row["ok"] == 1)
+    except Exception:
+        raise HTTPException(
+            status_code=503,
+            detail={"database": "unavailable", "production_ready": False},
+        )
+    remote_database = bool(TURSO_DATABASE_URL and TURSO_AUTH_TOKEN)
+    return {
+        "database": "connected" if connected else "query_failed",
+        "engine": "turso" if remote_database else "sqlite",
+        "production_database": remote_database,
+        "worker_enabled": WORKER_ENABLED,
+        "production_ready": False,
+        "note": "Connectivity only; provider authorization, worker execution, CI and hosted browser authentication require separate verification.",
+    }
+
+
 @app.get("/api/v1/readiness", dependencies=[Depends(require_auth)])
 def readiness() -> dict[str, Any]:
     turso_configured = bool(TURSO_DATABASE_URL and TURSO_AUTH_TOKEN)
