@@ -266,10 +266,19 @@ def backfill_completed_history(
                 )
                 windows_done += 1
                 continue
-            conn.execute(
-                "UPDATE job_ledger SET state='running', updated_at=CURRENT_TIMESTAMP, detail=? WHERE id=?",
+            claim = conn.execute(
+                """UPDATE job_ledger
+                   SET state='running', updated_at=CURRENT_TIMESTAMP, detail=?
+                   WHERE id=? AND state IN ('queued','failed')""",
                 (f"Backfilling {next_date} through {window_end}", job["id"]),
             )
+            if claim.rowcount != 1:
+                return {
+                    "status": "skipped",
+                    "reason": "historical backfill window is already claimed or claim could not be verified",
+                    "next_date": next_date.isoformat(),
+                    "windows_processed": windows_done,
+                }
 
         try:
             matches = fetch_matches(token, next_date.isoformat(), window_end.isoformat())
