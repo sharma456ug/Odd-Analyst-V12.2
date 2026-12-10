@@ -17,6 +17,7 @@ export function mountSniperCommandCentre({ root, apiFetch }) {
   let disposed = false;
   let fixtures = [];
   let selectedFixture = null;
+  let fixtureRequestVersion = 0;
   let settingsPanel = null;
   let marketPanel = null;
 
@@ -30,10 +31,11 @@ export function mountSniperCommandCentre({ root, apiFetch }) {
   const loadFixtureIntelligence = async (matchId) => {
     const target = root.querySelector("#sniper-fixture-analysis");
     if (!target) return;
+    const requestVersion = ++fixtureRequestVersion;
     target.textContent = "Loading model and market alignment…";
     try {
       const data = await request(`/api/v1/fixtures/${encodeURIComponent(matchId)}/intelligence?freshness_minutes=15`);
-      if (disposed) return;
+      if (disposed || requestVersion !== fixtureRequestVersion) return;
       const model = data.probability_analysis?.probabilities || {};
       const estimate = data.estimate || {};
       const providers = data.market_alignment?.providers || [];
@@ -64,7 +66,7 @@ export function mountSniperCommandCentre({ root, apiFetch }) {
         </div>
         <p class="sniper-analysis-note">${esc(data.reason || "Only complete, active and fresh 1X2 markets are compared. Missing or stale quotes are not used.")}</p>`;
     } catch (error) {
-      if (!disposed) target.textContent = error.message;
+      if (!disposed && requestVersion === fixtureRequestVersion) target.textContent = error.message;
     }
   };
 
