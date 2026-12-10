@@ -205,3 +205,63 @@ def test_fixture_intelligence_connects_history_model_and_fresh_bookmaker_market(
         with db() as conn:
             conn.executemany("DELETE FROM fixtures WHERE match_id=?", [(item,) for item in fixture_ids])
             conn.execute("DELETE FROM market_snapshots WHERE event_id='ug-fixture-990010'")
+
+
+
+def test_legacy_candidate_endpoint_is_preview_only_and_requires_all_four_fresh_markets():
+    reset_market_data()
+    match_id = 990099
+    event_id = "legacy-preview-990099"
+    try:
+        with db() as conn:
+            conn.execute(
+                """INSERT INTO fixtures
+                   (match_id, competition_code, utc_date, status, home_team, away_team)
+                   VALUES (?, 'UGA', '2026-12-12T15:00:00Z', 'SCHEDULED', 'Kampala FC', 'Entebbe FC')""",
+                (match_id,),
+            )
+        observed = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+        markets = [
+            ("1x2", "home", "Kampala FC", 2.1),
+            ("1x2", "draw", "Draw", 3.4),
+            ("1x2", "away", "Entebbe FC", 3.8),
+            ("over_under_2_5", "over", "Over 2.5", 1.9),
+        ]
+        observations = [{
+            "event_id": event_id,
+            "competition": "UGA",
+            "kickoff_utc": "2026-12-12T15:00:00Z",
+            "home_team": "Kampala FC",
+            "away_team": "Entebbe FC",
+            "event_status": "SCHEDULED",
+            "market_key": market,
+            "market_name": market,
+            "selection_key": selection,
+            "selection_name": name,
+            "decimal_odds": odds,
+            "selection_status": "ACTIVE",
+            "observed_at_utc": observed,
+            "source_url": "https://bookmaker.example/event/990099",
+        } for market, selection, name, odds in markets]
+        stored = client.post(
+            "/api/v1/markets/observations",
+            headers=AUTH,
+            json={"provider_id": "betpawa_ug", "observations": observations},
+        )
+        assert stored.status_code == 201
+
+        preview = client.get(
+            f"/api/v1/fixtures/{match_id}/legacy-candidate", headers=AUTH
+        )
+        assert preview.status_code == 200
+        body = preview.json()
+        assert body["status"] == "candidate_ready"
+        assert body["candidate"]["odds"] == {
+            "home": 2.1, "draw": 3.4, "away": 3.8, "o25": 1.9
+        }
+        assert body["integration_policy"] == "preview_only_no_legacy_state_mutation"
+        assert "does not insert into legacy games" in body["warning"]
+    finally:
+        with db() as conn:
+            conn.execute("DELETE FROM fixtures WHERE match_id=?", (match_id,))
+            conn.execute("DELETE FROM market_snapshots WHERE event_id=?", (event_id,))
