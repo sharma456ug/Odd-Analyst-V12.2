@@ -1,0 +1,113 @@
+import os
+import tempfile
+from pathlib import Path
+
+os.environ.setdefault("SNIPER_API_TOKEN", "test-token")
+os.environ.setdefault("APP_ENV", "test")
+os.environ.setdefault(
+    "SNIPER_DB_PATH",
+    str(Path(tempfile.gettempdir()) / "sniper-engine-v123-tests.sqlite3"),
+)
+
+from fastapi.testclient import TestClient
+from app.main import app, db, init_db
+
+init_db()
+client = TestClient(app)
+AUTH = {"Authorization": "Bearer test-token"}
+
+
+def observation(event_id, odds, observed_at):
+    return {
+        "event_id": event_id,
+        "competition": "Uganda Premier League",
+        "kickoff_utc": "2026-12-12T15:00:00Z",
+        "home_team": "Kampala FC",
+        "away_team": "Entebbe FC",
+        "market_key": "full_time_result",
+        "market_name": "Full Time Result",
+        "selection_key": "home",
+        "selection_name": "Kampala FC",
+        "decimal_odds": odds,
+        "observed_at_utc": observed_at,
+        "source_url": "https://bookmaker.example/event/1",
+        "selection_status": "ACTIVE",
+    }
+
+
+def reset_market_data():
+    with db() as conn:
+        conn.execute("DELETE FROM market_snapshots")
+        conn.execute("DELETE FROM bookmaker_profiles WHERE provider_id != 'betpawa_ug'")
+        conn.execute(
+            "INSERT OR REPLACE INTO bookmaker_profiles "
+            "(provider_id, display_name, base_url, enabled) "
+            "VALUES ('second_book', 'Second Book', 'https://second.example', 1)"
+        )
+
+
+def test_market_ingest_requires_auth_and_persists_provider_snapshots():
+    reset_market_data()
+    payload = {
+        "provider_id": "betpawa_ug",
+        "observations": [observation("betpawa-event", 2.1, "2026-12-10T10:00:00Z")],
+    }
+    assert client.post("/api/v1/markets/observations", json=payload).status_code == 401
+    response = client.post("/api/v1/markets/observations", headers=AUTH, json=payload)
+    assert response.status_code == 201
+    assert response.json()["new_rows"] == 1
+    duplicate = client.post("/api/v1/markets/observations", headers=AUTH, json=payload)
+    assert duplicate.status_code == 201
+    assert duplicate.json()["new_rows"] == 0
+    assert duplicate.json()["duplicates"] == 1
+
+
+def test_comparison_uses_latest_quote_per_bookmaker_for_same_canonical_event():
+    reset_market_data()
+    a = client.post(
+        "/api/v1/markets/observations",
+        headers=AUTH,
+        json={"provider_id": "betpawa_ug", "observations": [
+            observation("bp-event", 2.10, "2026-12-10T10:00:00Z"),
+            observation("bp-event", 2.20, "2026-12-10T10:05:00Z"),
+        ]},
+    )
+    b = client.post(
+        "/api/v1/markets/observations",
+        headers=AUTH,
+        json={"provider_id": "second_book", "observations": [
+            observation("second-event", 2.35, "2026-12-10T10:04:00Z"),
+        ]},
+    )
+    assert a.status_code == 201
+    assert b.status_code == 201
+
+    response = client.get("/api/v1/markets/compare", headers=AUTH)
+    assert response.status_code == 200
+    result = response.json()
+    assert len(result["items"]) == 1
+    group = result["items"][0]
+    assert group["comparison"]["bookmaker_count"] == 2
+    assert group["comparison"]["best_price"] == 2.35
+    assert group["prices"]["betpawa_ug"]["decimal_odds"] == 2.20
+
+
+def test_market_ingest_rejects_unregistered_provider_and_invalid_provenance():
+    reset_market_data()
+    unknown = client.post(
+        "/api/v1/markets/observations",
+        headers=AUTH,
+        json={"provider_id": "unknown_book", "observations": [
+            observation("unknown-event", 2.0, "2026-12-10T10:00:00Z")
+        ]},
+    )
+    assert unknown.status_code == 422
+
+    bad_source = observation("bad-source", 2.0, "2026-12-10T10:00:00Z")
+    bad_source["source_url"] = "javascript:alert(1)"
+    invalid = client.post(
+        "/api/v1/markets/observations",
+        headers=AUTH,
+        json={"provider_id": "betpawa_ug", "observations": [bad_source]},
+    )
+    assert invalid.status_code == 422
