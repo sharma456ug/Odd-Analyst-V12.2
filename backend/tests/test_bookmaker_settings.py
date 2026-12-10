@@ -142,3 +142,64 @@ def test_adapter_registry_endpoint_exposes_only_configuration_status():
     with db() as conn:
         conn.execute("DELETE FROM bookmaker_adapter_registry WHERE provider_id='registry_test_book'")
         conn.execute("DELETE FROM bookmaker_profiles WHERE provider_id='registry_test_book'")
+
+
+def test_collection_enable_requires_verified_registry_and_server_approval(monkeypatch):
+    provider_id = "approval_gate_book"
+    prefix = "BOOKMAKER_APPROVAL_GATE_BOOK"
+    with db() as conn:
+        previous = conn.execute(
+            "SELECT active_provider_id, markets_enabled FROM bookmaker_settings WHERE id=1"
+        ).fetchone()
+        conn.execute(
+            """INSERT INTO bookmaker_profiles
+               (provider_id, display_name, base_url, enabled)
+               VALUES (?, 'Approval Gate', 'https://approval.example', 1)
+               ON CONFLICT(provider_id) DO UPDATE SET enabled=1,
+                 base_url='https://approval.example'""",
+            (provider_id,),
+        )
+        conn.execute(
+            """INSERT INTO bookmaker_adapter_registry
+               (provider_id, adapter_version, mapping_version, access_review_status, enabled)
+               VALUES (?, '1.0.0', '1', 'pending', 0)
+               ON CONFLICT(provider_id) DO UPDATE SET
+                 access_review_status='pending', enabled=0""",
+            (provider_id,),
+        )
+    try:
+        monkeypatch.setenv(prefix + "_ACCESS_APPROVED", "true")
+        monkeypatch.setenv(prefix + "_ALLOWED_HOSTS", "approval.example")
+        pending = client.patch(
+            "/api/v1/bookmakers", headers=AUTH,
+            json={"active_provider_id": provider_id, "markets_enabled": True},
+        )
+        assert pending.status_code == 409
+
+        with db() as conn:
+            conn.execute(
+                """UPDATE bookmaker_adapter_registry
+                   SET access_review_status='verified', enabled=1,
+                       reviewed_at=CURRENT_TIMESTAMP
+                   WHERE provider_id=?""",
+                (provider_id,),
+            )
+        enabled = client.patch(
+            "/api/v1/bookmakers", headers=AUTH,
+            json={"active_provider_id": provider_id, "markets_enabled": True},
+        )
+        assert enabled.status_code == 200
+        assert enabled.json()["markets_enabled"] is True
+    finally:
+        with db() as conn:
+            if previous:
+                conn.execute(
+                    "UPDATE bookmaker_settings SET active_provider_id=?, markets_enabled=? WHERE id=1",
+                    (previous["active_provider_id"], previous["markets_enabled"]),
+                )
+            conn.execute(
+                "DELETE FROM bookmaker_adapter_registry WHERE provider_id=?", (provider_id,)
+            )
+            conn.execute(
+                "DELETE FROM bookmaker_profiles WHERE provider_id=?", (provider_id,)
+            )
