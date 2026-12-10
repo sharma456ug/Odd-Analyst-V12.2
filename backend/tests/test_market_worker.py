@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import pytest
 
 from app.playwright_provider import PlaywrightProviderConfig, ProviderAccessError
+from app.provider_registry import register_provider_adapter, unregister_provider_adapter
 from app.market_worker import (\n    MarketWorkerError, _validate_adapter, collect_provider_once,\n    validate_registry_approval,\n)
 
 
@@ -181,3 +182,32 @@ def test_registry_requires_explicit_environment_approval():
             {"access_review_status": "verified", "enabled": 1},
             {"BOOKMAKER_LICENSED_BOOKMAKER_ALLOWED_HOSTS": "odds.example"},
         )
+
+
+def test_worker_requires_registered_adapter_and_exact_reviewed_versions():
+    adapter = FakeAdapter()
+    with pytest.raises(MarketWorkerError, match="not registered in this worker"):
+        validate_worker_registration(
+            "licensed_bookmaker", adapter,
+            {"adapter_version": "1.0", "mapping_version": "1"},
+        )
+    register_provider_adapter(
+        adapter, adapter_version="1.0", mapping_version="1"
+    )
+    try:
+        validate_worker_registration(
+            "licensed_bookmaker", adapter,
+            {"adapter_version": "1.0", "mapping_version": "1"},
+        )
+        with pytest.raises(MarketWorkerError, match="versions do not match"):
+            validate_worker_registration(
+                "licensed_bookmaker", adapter,
+                {"adapter_version": "2.0", "mapping_version": "1"},
+            )
+        with pytest.raises(MarketWorkerError, match="versions do not match"):
+            validate_worker_registration(
+                "licensed_bookmaker", adapter,
+                {"adapter_version": "1.0", "mapping_version": "2"},
+            )
+    finally:
+        unregister_provider_adapter("licensed_bookmaker")
