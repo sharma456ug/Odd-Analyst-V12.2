@@ -54,3 +54,21 @@ def test_rejects_non_https_source_url():
 def test_rejects_invalid_provider_identifier():
     with pytest.raises(MarketRecordError):
         normalize_market_observation(sample(), provider="../bad")
+
+
+@pytest.mark.parametrize("field,value", [
+    ("home_team", "   "),
+    ("market_key", ""),
+    ("event_id", "x" * 129),
+    ("selection_name", "y" * 121),
+])
+def test_rejects_blank_or_oversized_identity_fields(field, value):
+    with pytest.raises(MarketRecordError):
+        normalize_market_observation(sample(**{field: value}))
+
+
+def test_rejects_malformed_or_nonstandard_source_port():
+    with pytest.raises(MarketRecordError):
+        normalize_market_observation(sample(source_url="https://example.com:bad/market"))
+    with pytest.raises(MarketRecordError):
+        normalize_market_observation(sample(source_url="https://example.com:8443/market"))
