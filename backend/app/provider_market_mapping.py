@@ -15,6 +15,7 @@ _MARKETS = {
     "three way": ("1x2", None),
     "total goals": ("over_under", "goals"),
     "over under": ("over_under", "goals"),
+    "over/under": ("over_under", "goals"),
     "both teams to score": ("btts", None),
     "btts": ("btts", None),
     "double chance": ("double_chance", None),
