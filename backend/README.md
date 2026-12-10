@@ -6,7 +6,7 @@ This is an additive backend for the existing V12.2 browser interface. The origin
 
 - FastAPI control-plane with bearer-token authentication.
 - Local SQLite for development and Turso remote SQL over HTTPS for stateless hosting.
-- Bounded fixture table (25,000 rows by default), indexed date/status queries and an idempotent job ledger.
+- Bounded fixture table (25,000 rows by default) and prediction table (25,000 rows by default), indexed date/status queries and an idempotent job ledger.
 - Central settings API, fixture list and dashboard summary endpoints.
 - Authenticated Dixon–Coles scoreline analysis endpoint using explicit expected-goals inputs; returns normalized 1X2, totals, BTTS and top scorelines.
 - Historical expected-goals estimator using prior completed fixtures, home/away splits and league-average shrinkage; refuses insufficient samples.
@@ -56,7 +56,7 @@ The workflow is on the development branch. GitHub scheduled workflows run from t
 - `POST /api/v1/analyze` — authenticated Dixon–Coles probabilities from caller-supplied home/away expected goals and low-score correction parameter.
 - `POST /api/v1/fixtures/{match_id}/estimate` — estimate a stored fixture using only earlier finished matches from the same competition; returns an explicit not-ready response when sample thresholds are unmet.
 - `POST /api/v1/fixtures/{match_id}/predict` — create one idempotent model-version prediction when historical sample thresholds are met; finished fixtures are rejected.
-- `GET /api/v1/performance` — report graded prediction counts and mean multiclass Brier score; it does not claim calibration until enough out-of-sample observations exist.
+- `GET /api/v1/performance` — report graded prediction counts, mean multiclass Brier score, log loss and reliability bins; it does not claim calibration until enough out-of-sample observations exist.
 - `.github/workflows/sniper-history-backfill.yml` — manual-only GitHub Actions workflow; each run processes at most five seven-day windows and resumes from the stored cursor. Requires the three repository secrets.
 - `GET /api/v1/backfill/status` — authenticated progress, cursor, retained completed-results count and failed-window count.
 - `GET /api/v1/readiness` — reports missing components; production_ready remains false.
