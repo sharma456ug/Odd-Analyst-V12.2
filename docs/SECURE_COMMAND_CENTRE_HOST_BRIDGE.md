@@ -19,12 +19,11 @@ Embedding that token in `index.html`, local storage, or browser JavaScript is pr
 - disables caching and redirects for authenticated API calls
 - never accepts or stores the backend bearer token
 
-The bridge is not an authentication server and does not make GitHub Pages a valid API host.
+The backend now supplies the single-user session issuer and same-origin API bearer injection in `backend/app/browser_auth.py`; `frontend/sniper-browser-app.js` provides the password gate and Command Centre bootstrap. This code is not yet deployed or CI-verified and does not make GitHub Pages a valid API host.
 
 ## Required server-side BFF
 
-Before mounting the Command Centre in the production interface, the hosting platform must
-provide a same-origin backend-for-frontend (BFF) that:
+Before mounting the Command Centre in the production interface, configure and deploy the included session bridge behind a same-origin HTTPS host and ensure the hosting platform:
 
 1. authenticates users and issues a `Secure; HttpOnly; SameSite=Lax` session cookie
 2. validates CSRF tokens on every state-changing request
@@ -39,8 +38,9 @@ The BFF must proxy only the explicit `/api/v1/` allowlist. It must not be an ope
 ## Current status
 
 - Browser bridge helper: implemented; unit tests added.
-- Host session / CSRF issuer: not implemented.
-- Server-side BFF: not implemented.
+- Host session / CSRF issuer: implemented in FastAPI; configuration and deployment pending.
+- Server-side token injection: implemented as same-origin middleware; edge rate limiting and host security review pending.
+- Login bootstrap entrypoint: implemented; not mounted into the existing GitHub Pages UI.
 - FastAPI bearer-token verification: existing and unchanged.
 - GitHub Pages integration: intentionally not mounted.
 - Production deployment: not authorized and not performed.
