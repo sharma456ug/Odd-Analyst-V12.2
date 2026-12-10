@@ -449,10 +449,39 @@ def patch_bookmaker_settings(payload: BookmakerSettingsPatch) -> dict[str, Any]:
     if not values:
         raise HTTPException(status_code=400, detail="No bookmaker settings supplied")
     if values.get("markets_enabled") is True:
-        raise HTTPException(
-            status_code=409,
-            detail="Market collection cannot be enabled until a provider adapter and access review are verified.",
-        )
+        with db() as conn:
+            current = conn.execute(
+                "SELECT active_provider_id FROM bookmaker_settings WHERE id=1"
+            ).fetchone()
+            selected_provider = values.get("active_provider_id") or current["active_provider_id"]
+            profile = conn.execute(
+                "SELECT base_url, enabled FROM bookmaker_profiles WHERE provider_id=?",
+                (selected_provider,),
+            ).fetchone()
+            adapter = conn.execute(
+                """SELECT access_review_status, enabled
+                   FROM bookmaker_adapter_registry WHERE provider_id=?""",
+                (selected_provider,),
+            ).fetchone()
+        prefix = "BOOKMAKER_" + re.sub(r"[^A-Z0-9]", "_", selected_provider.upper())
+        approved_hosts = {
+            host.strip().lower()
+            for host in os.getenv(prefix + "_ALLOWED_HOSTS", "").split(",")
+            if host.strip()
+        }
+        profile_host = (urlparse(profile["base_url"]).hostname or "").lower() if profile else ""
+        if (
+            selected_provider == "betpawa_ug"
+            or not profile or not profile["enabled"]
+            or not adapter or adapter["access_review_status"] != "verified"
+            or not adapter["enabled"]
+            or os.getenv(prefix + "_ACCESS_APPROVED", "false").lower() != "true"
+            or not profile_host or profile_host not in approved_hosts
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="Market collection requires a verified enabled adapter, server-side access approval, and a matching host allowlist.",
+            )
     if "active_provider_id" in values:
         with db() as conn:
             profile = conn.execute(
