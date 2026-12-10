@@ -143,3 +143,25 @@ Dashboard modules:
 - `frontend/bookmaker-settings.js` remains the provider/secret-status settings panel.
 
 These are standalone frontend modules and have not yet been mounted into the original 216 KB `index.html`. No live bookmaker data has been collected. The comparison panel will remain empty until an authorized provider adapter sends real observations.
+
+
+## Shared model-to-market integration (V12.4)
+
+The authenticated fixture intelligence endpoint now joins the historical expected-goals estimator, Dixon–Coles 1X2 output and bookmaker observations:
+
+- `GET /api/v1/fixtures/{match_id}/intelligence?freshness_minutes=15`
+- Requires an upcoming/non-finished fixture and sufficient historical samples.
+- Uses only complete home/draw/away quotes from one provider.
+- Excludes stale quotes and any provider with a suspended/closed selection.
+- Calculates raw implied probabilities, bookmaker overround, proportional de-vigged probabilities and model-minus-market probability deltas.
+- Does not generate a stake, submit a bet, or automate a wager. The response policy remains analysis-only.
+
+For event alignment, a provider adapter must use the same canonical competition identifier, UTC kickoff representation and normalized home/away team labels as the football fixture feed. Do not use display labels that differ from the canonical competition code. Team/competition alias maps belong in the provider adapter and must be explicit and tested; no fuzzy event matching is performed.
+
+## Shared Command Centre composition
+
+`frontend/sniper-command-centre.js` composes the bookmaker settings panel, market comparison panel, fixture intelligence view, API status, database/fixture summary and prediction performance into one UI. It receives one authenticated `apiFetch` function and passes it to the child modules. It never stores or accepts the API bearer token.
+
+`frontend/sniper-command-centre.css` provides the responsive layout. This composition is still a standalone ES module. It has not been mounted into the original `index.html`, because a same-origin secure session/BFF bridge is not yet implemented. The original UI remains unchanged.
+
+The market-alignment service has focused tests for complete fresh markets, de-vig normalization, incomplete markets, stale quotes and suspended selections. These tests are committed but have not yet been executed by CI; do not treat them as passing until a workflow result or local test output confirms that.
