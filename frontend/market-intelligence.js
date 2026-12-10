@@ -103,9 +103,14 @@ export function mountMarketIntelligence({ root, apiFetch }) {
     if (busy) return;
     busy = true;
     root.innerHTML = "<p>Loading market comparisons…</p>";
-    try { render(await request("/api/v1/markets/compare?limit=100")); }
-    catch (error) { root.innerHTML = `<p role="alert">${esc(error.message)}</p>`; }
-    finally { busy = false; }
+    try {
+      const data = await request("/api/v1/markets/compare?limit=100");
+      busy = false;
+      render(data);
+    } catch (error) {
+      busy = false;
+      root.innerHTML = `<p role="alert">${esc(error.message)}</p>`;
+    }
   };
 
   const showHistory = async (index, provider) => {
