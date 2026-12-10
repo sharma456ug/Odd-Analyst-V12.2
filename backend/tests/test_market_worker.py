@@ -7,8 +7,10 @@ import pytest
 
 from app.playwright_provider import PlaywrightProviderConfig, ProviderAccessError
 from app.provider_registry import register_provider_adapter, unregister_provider_adapter
-from app.market_worker import (\n    MarketWorkerError, _validate_adapter, collect_provider_once,\n    validate_registry_approval,\n)
-
+from app.market_worker import (
+    MarketWorkerError, _validate_adapter, collect_provider_once,
+    validate_registry_approval, validate_worker_registration,
+)
 
 def raw_observation(**overrides):
     item = {
