@@ -55,6 +55,12 @@ class CursorAdapter:
         names = [column[0] for column in (self._cursor.description or [])]
         return [dict(zip(names, row)) for row in rows]
 
+    @property
+    def rowcount(self) -> int:
+        """Expose affected-row counts for safe conditional job claims."""
+        value = getattr(self._cursor, "rowcount", -1)
+        return int(value) if isinstance(value, int) else -1
+
 
 class ConnectionAdapter:
     def __init__(self, connection: Any):
