@@ -288,3 +288,79 @@ def test_job_ledger_retention_preserves_active_jobs():
     assert active is not None
     assert active["state"] == "running"
     assert terminal_count == 5000
+
+
+
+def test_job_claim_does_not_steal_a_fresh_running_lease():
+    from app import main, worker
+
+    with main.db() as conn:
+        conn.execute(
+            """INSERT OR REPLACE INTO job_ledger
+               (idempotency_key, job_type, state, attempts, detail)
+               VALUES ('lease-fresh-test', 'collect_fixtures', 'running', 1, 'active')"""
+        )
+        row = conn.execute(
+            "SELECT id FROM job_ledger WHERE idempotency_key='lease-fresh-test'"
+        ).fetchone()
+        claimed, reason = worker.claim_job(conn, row["id"], "second worker")
+        stored = conn.execute(
+            "SELECT state, attempts FROM job_ledger WHERE id=?", (row["id"],)
+        ).fetchone()
+        conn.execute("DELETE FROM job_ledger WHERE id=?", (row["id"],))
+
+    assert claimed is False
+    assert "lease has not expired" in reason
+    assert stored["state"] == "running"
+    assert stored["attempts"] == 1
+
+
+def test_job_claim_recovers_stale_lease_with_bounded_attempt_increment():
+    from app import main, worker
+
+    with main.db() as conn:
+        conn.execute(
+            """INSERT OR REPLACE INTO job_ledger
+               (idempotency_key, job_type, state, attempts, updated_at, detail)
+               VALUES ('lease-stale-test', 'collect_fixtures', 'running', 1,
+                       datetime('now', '-11 minutes'), 'worker crashed')"""
+        )
+        row = conn.execute(
+            "SELECT id FROM job_ledger WHERE idempotency_key='lease-stale-test'"
+        ).fetchone()
+        claimed, reason = worker.claim_job(conn, row["id"], "recovered lease")
+        stored = conn.execute(
+            "SELECT state, attempts FROM job_ledger WHERE id=?", (row["id"],)
+        ).fetchone()
+        conn.execute("DELETE FROM job_ledger WHERE id=?", (row["id"],))
+
+    assert claimed is True
+    assert reason is None
+    assert stored["state"] == "running"
+    assert stored["attempts"] == 2
+
+
+def test_stale_job_at_retry_limit_is_closed_without_reclaim():
+    from app import main, worker
+
+    with main.db() as conn:
+        conn.execute(
+            """INSERT OR REPLACE INTO job_ledger
+               (idempotency_key, job_type, state, attempts, updated_at, detail)
+               VALUES ('lease-exhausted-test', 'collect_fixtures', 'running', 3,
+                       datetime('now', '-11 minutes'), 'worker crashed repeatedly')"""
+        )
+        row = conn.execute(
+            "SELECT id FROM job_ledger WHERE idempotency_key='lease-exhausted-test'"
+        ).fetchone()
+        claimed, reason = worker.claim_job(conn, row["id"], "must not run")
+        stored = conn.execute(
+            "SELECT state, attempts, detail FROM job_ledger WHERE id=?", (row["id"],)
+        ).fetchone()
+        conn.execute("DELETE FROM job_ledger WHERE id=?", (row["id"],))
+
+    assert claimed is False
+    assert reason == "maximum worker attempts exhausted"
+    assert stored["state"] == "failed"
+    assert stored["attempts"] == 3
+    assert "maximum worker attempts exhausted" in stored["detail"]
