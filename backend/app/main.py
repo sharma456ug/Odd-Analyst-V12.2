@@ -18,6 +18,7 @@ from app.features import estimate_expected_goals
 from app.evaluation import evaluate_walk_forward
 from app.market_ingest import MarketRecordError, normalize_market_observation
 from app.market_store import ensure_market_schema, persist_market_observations, compare_latest_market_prices
+from app.market_alignment import align_model_with_market
 
 APP_VERSION = "12.4.0"
 DB_PATH = Path(os.getenv("SNIPER_DB_PATH", "./data/sniper.sqlite3"))
@@ -730,6 +731,57 @@ def predict_fixture(match_id: int) -> dict[str, Any]:
         "prediction": record,
         "estimate": estimate,
         "probability_analysis": probabilities,
+    }
+
+
+@app.get("/api/v1/fixtures/{match_id}/intelligence", dependencies=[Depends(require_auth)])
+def fixture_intelligence(match_id: int, freshness_minutes: int = 15) -> dict[str, Any]:
+    """Join historical model output with fresh, complete bookmaker 1X2 markets."""
+    if not 1 <= freshness_minutes <= 120:
+        raise HTTPException(status_code=400, detail="freshness_minutes must be between 1 and 120")
+    with db() as conn:
+        target = conn.execute(
+            "SELECT match_id, competition_code, utc_date, status, home_team, away_team "
+            "FROM fixtures WHERE match_id=?",
+            (match_id,),
+        ).fetchone()
+        if not target:
+            raise HTTPException(status_code=404, detail="Fixture not found")
+        if target["status"] == "FINISHED":
+            raise HTTPException(status_code=409, detail="Pre-match intelligence is unavailable for finished fixtures")
+        if not target["competition_code"]:
+            raise HTTPException(status_code=409, detail="Fixture has no competition code")
+        history = conn.execute(
+            "SELECT home_team, away_team, home_score, away_score, status, utc_date "
+            "FROM fixtures WHERE competition_code=? AND status='FINISHED' "
+            "AND utc_date < ? AND home_score IS NOT NULL AND away_score IS NOT NULL "
+            "ORDER BY utc_date DESC LIMIT 500",
+            (target["competition_code"], target["utc_date"]),
+        ).fetchall()
+        estimate = estimate_expected_goals(history, target["home_team"], target["away_team"])
+        if not estimate["ready"]:
+            return {
+                "status": "model_not_ready",
+                "fixture": target,
+                "estimate": estimate,
+                "probability_analysis": None,
+                "market_alignment": None,
+                "reason": "Market alignment is withheld until the historical model has sufficient data.",
+            }
+        probabilities = predict_scoreline(estimate["home_xg"], estimate["away_xg"])
+        alignment = align_model_with_market(
+            conn,
+            target,
+            probabilities["probabilities"],
+            freshness_minutes=freshness_minutes,
+        )
+    return {
+        "status": "analysis_ready",
+        "fixture": target,
+        "estimate": estimate,
+        "probability_analysis": probabilities,
+        "market_alignment": alignment,
+        "decision_policy": "analysis_only_no_automated_bet_decisions",
     }
 
 
