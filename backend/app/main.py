@@ -133,6 +133,11 @@ def init_db() -> None:
             )""",
             "CREATE INDEX IF NOT EXISTS idx_fixtures_date ON fixtures(utc_date)",
             "CREATE INDEX IF NOT EXISTS idx_fixtures_status ON fixtures(status)",
+            """CREATE TABLE IF NOT EXISTS history_backfill_state (
+                id INTEGER PRIMARY KEY CHECK (id=1),
+                next_date TEXT NOT NULL,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )""",
         ]
         for statement in statements:
             conn.execute(statement)
