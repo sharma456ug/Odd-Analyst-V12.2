@@ -138,6 +138,20 @@ def init_db() -> None:
                 next_date TEXT NOT NULL,
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )""",
+            """CREATE TABLE IF NOT EXISTS prediction_records (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                fixture_id INTEGER NOT NULL,
+                model_version TEXT NOT NULL,
+                p_home REAL NOT NULL,
+                p_draw REAL NOT NULL,
+                p_away REAL NOT NULL,
+                actual_outcome TEXT,
+                brier_score REAL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                graded_at TEXT,
+                UNIQUE(fixture_id, model_version)
+            )""",
+            "CREATE INDEX IF NOT EXISTS idx_prediction_grade ON prediction_records(graded_at, fixture_id)",
         ]
         for statement in statements:
             conn.execute(statement)
@@ -407,6 +421,81 @@ def estimate_fixture(match_id: int) -> dict[str, Any]:
         "fixture": target,
         "estimate": estimate,
         "probability_analysis": probabilities,
+    }
+
+
+@app.post("/api/v1/fixtures/{match_id}/predict", dependencies=[Depends(require_auth)])
+def predict_fixture(match_id: int) -> dict[str, Any]:
+    """Create one idempotent model prediction for a fixture with sufficient history."""
+    with db() as conn:
+        target = conn.execute(
+            "SELECT match_id, competition_code, utc_date, status, home_team, away_team "
+            "FROM fixtures WHERE match_id=?", (match_id,)
+        ).fetchone()
+        if not target:
+            raise HTTPException(status_code=404, detail="Fixture not found")
+        if target["status"] == "FINISHED":
+            raise HTTPException(status_code=409, detail="Cannot create a pre-match prediction for a finished fixture")
+        if not target["competition_code"]:
+            raise HTTPException(status_code=409, detail="Fixture has no competition code")
+        history = conn.execute(
+            "SELECT home_team, away_team, home_score, away_score, status, utc_date "
+            "FROM fixtures WHERE competition_code=? AND status='FINISHED' AND utc_date < ? "
+            "AND home_score IS NOT NULL AND away_score IS NOT NULL "
+            "ORDER BY utc_date DESC LIMIT 500",
+            (target["competition_code"], target["utc_date"]),
+        ).fetchall()
+
+    estimate = estimate_expected_goals(history, target["home_team"], target["away_team"])
+    if not estimate["ready"]:
+        return {"status": "not_ready", "fixture": target, "estimate": estimate}
+    probabilities = predict_scoreline(estimate["home_xg"], estimate["away_xg"])
+    p = probabilities["probabilities"]
+    with db() as conn:
+        conn.execute(
+            """INSERT OR IGNORE INTO prediction_records
+               (fixture_id, model_version, p_home, p_draw, p_away)
+               VALUES (?, ?, ?, ?, ?)""",
+            (match_id, probabilities["model_version"], p["home_win"], p["draw"], p["away_win"]),
+        )
+        record = conn.execute(
+            "SELECT id, fixture_id, model_version, p_home, p_draw, p_away, "
+            "actual_outcome, brier_score, created_at, graded_at "
+            "FROM prediction_records WHERE fixture_id=? AND model_version=?",
+            (match_id, probabilities["model_version"]),
+        ).fetchone()
+    return {
+        "status": "stored",
+        "prediction": record,
+        "estimate": estimate,
+        "probability_analysis": probabilities,
+    }
+
+
+@app.get("/api/v1/performance", dependencies=[Depends(require_auth)])
+def prediction_performance() -> dict[str, Any]:
+    with db() as conn:
+        summary = conn.execute(
+            "SELECT COUNT(*) AS total, "
+            "SUM(CASE WHEN graded_at IS NOT NULL THEN 1 ELSE 0 END) AS graded, "
+            "AVG(CASE WHEN graded_at IS NOT NULL THEN brier_score END) AS mean_brier "
+            "FROM prediction_records"
+        ).fetchone()
+        rows = conn.execute(
+            "SELECT model_version, COUNT(*) AS predictions, "
+            "SUM(CASE WHEN graded_at IS NOT NULL THEN 1 ELSE 0 END) AS graded, "
+            "AVG(CASE WHEN graded_at IS NOT NULL THEN brier_score END) AS mean_brier "
+            "FROM prediction_records GROUP BY model_version ORDER BY model_version"
+        ).fetchall()
+    return {
+        "metric": "multiclass_brier_score",
+        "lower_is_better": True,
+        "brier_definition": "mean of squared errors across home/draw/away classes",
+        "total_predictions": summary["total"] or 0,
+        "graded_predictions": summary["graded"] or 0,
+        "mean_brier": summary["mean_brier"],
+        "by_model": rows,
+        "calibration_claim": "not_established; requires larger out-of-sample samples",
     }
 
 
