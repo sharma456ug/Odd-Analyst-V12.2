@@ -58,3 +58,32 @@ def test_estimate_endpoint_uses_only_prior_completed_same_competition_matches():
 def test_estimate_endpoint_requires_auth_and_known_fixture():
     assert client.post("/api/v1/fixtures/881100/estimate").status_code == 401
     assert client.post("/api/v1/fixtures/999999/estimate", headers=AUTH).status_code == 404
+
+
+
+def test_predict_endpoint_stores_one_prediction_per_fixture_and_model():
+    for i in range(10):
+        home = "Predict Home" if i < 3 else f"PredictHost{i}"
+        away = "Predict Away" if 3 <= i < 6 else f"PredictVisitor{i}"
+        insert_fixture(
+            882000 + i, "EST3", f"2026-11-{i + 1:02d}T12:00:00Z",
+            "FINISHED", home, away, 2 if i % 2 == 0 else 1, 1,
+        )
+    insert_fixture(
+        882100, "EST3", "2026-12-20T12:00:00Z",
+        "SCHEDULED", "Predict Home", "Predict Away",
+    )
+    first = client.post("/api/v1/fixtures/882100/predict", headers=AUTH)
+    second = client.post("/api/v1/fixtures/882100/predict", headers=AUTH)
+    assert first.status_code == 200
+    assert first.json()["status"] == "stored"
+    assert second.json()["prediction"]["id"] == first.json()["prediction"]["id"]
+    assert first.json()["prediction"]["model_version"] == "0.1.0"
+
+
+def test_performance_endpoint_is_authenticated_and_explicit_about_calibration():
+    assert client.get("/api/v1/performance").status_code == 401
+    response = client.get("/api/v1/performance", headers=AUTH)
+    assert response.status_code == 200
+    assert response.json()["metric"] == "multiclass_brier_score"
+    assert "not_established" in response.json()["calibration_claim"]
