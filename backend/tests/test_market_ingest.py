@@ -72,3 +72,26 @@ def test_rejects_malformed_or_nonstandard_source_port():
         normalize_market_observation(sample(source_url="https://example.com:bad/market"))
     with pytest.raises(MarketRecordError):
         normalize_market_observation(sample(source_url="https://example.com:8443/market"))
+
+
+def test_maps_provider_labels_during_ingestion_and_keeps_total_line():
+    raw = sample(
+        provider_market_name="Over/Under",
+        provider_selection_name="Over",
+        market_line=2.5,
+    )
+    item = normalize_market_observation(raw)
+    assert item["market_key"] == "over_under_2_5"
+    assert item["selection_key"] == "over"
+    assert item["market_name"] == "Over/Under"
+    assert item["mapping_version"] == "1"
+
+
+def test_rejects_partial_or_unknown_provider_market_labels():
+    with pytest.raises(MarketRecordError):
+        normalize_market_observation(sample(provider_market_name="Full Time Result"))
+    with pytest.raises(MarketRecordError):
+        normalize_market_observation(sample(
+            provider_market_name="Unknown Market",
+            provider_selection_name="Home",
+        ))
