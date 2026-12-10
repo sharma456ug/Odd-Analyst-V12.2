@@ -2,7 +2,7 @@ name: Backend CI
 
 on:
   push:
-    branches: [main, v12.3-autopilot-foundation]
+    branches: [main, v12.3-autopilot-foundation, v12.4-market-intelligence-foundation]
     paths:
       - "backend/**"
       - ".github/workflows/backend-ci.yml"
