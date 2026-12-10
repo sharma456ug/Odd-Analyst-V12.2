@@ -27,7 +27,7 @@ This document is a deployment checklist. It does not contain credentials. Never 
 
 ## 3. Candidate Uganda odds feed: OddsRelay
 
-Research snapshot (10 December 2026): OddsRelay documents an Uganda (`ug`) region and lists eight bookmakers with football coverage, including Betika, Fortebet Uganda, Gal Sport Betting, MSport and Premier Bet Uganda. It documents raw bookmaker prices, event state, historical odds and an API key sent in an Authorization header. Its free tier is documented as 50,000 tokens for 14 days without a card. Coverage can change and is not a guarantee that every event or market is available.
+Research snapshot (10 December 2026): OddsRelay documents an Uganda (`ug`) region and lists eight bookmakers with football coverage: BangBet, Betika, betPawa, Fortebet Uganda, Gal Sport Betting, KBet, MSport and Premier Bet Uganda. Uganda is a raw-odds region (not a matched-odds region) with historical odds, in-play prices and event state; there are no exchanges in that region. The API documents nested bookmaker prices and an API key sent in an Authorization header. Its free tier is documented as 50,000 tokens for 14 days without a card. Coverage can change and is not a guarantee that every event or market is available.
 
 Official references:
 - https://oddsrelay.io/coverage/uganda
