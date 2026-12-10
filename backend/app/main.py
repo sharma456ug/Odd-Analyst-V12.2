@@ -76,6 +76,10 @@ class ConnectionAdapter:
 def _connect() -> ConnectionAdapter:
     if bool(TURSO_DATABASE_URL) != bool(TURSO_AUTH_TOKEN):
         raise RuntimeError("Both TURSO_DATABASE_URL and TURSO_AUTH_TOKEN must be configured together")
+    if APP_ENV == "test" and (TURSO_DATABASE_URL or TURSO_AUTH_TOKEN):
+        raise RuntimeError(
+            "Tests are isolated to local SQLite; remote Turso connections are prohibited in APP_ENV=test."
+        )
     if APP_ENV == "production" and not (TURSO_DATABASE_URL and TURSO_AUTH_TOKEN):
         raise RuntimeError("Production requires a remote Turso database; local SQLite is development-only")
     if TURSO_DATABASE_URL and TURSO_AUTH_TOKEN:
