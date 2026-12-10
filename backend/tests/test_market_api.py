@@ -212,8 +212,13 @@ def test_legacy_candidate_endpoint_is_preview_only_and_requires_all_four_fresh_m
     reset_market_data()
     match_id = 990099
     event_id = "legacy-preview-990099"
+    previous_provider = None
     try:
         with db() as conn:
+            previous = conn.execute("SELECT active_provider_id FROM bookmaker_settings WHERE id=1").fetchone()
+            previous_provider = previous["active_provider_id"] if previous else None
+            conn.execute("UPDATE bookmaker_settings SET active_provider_id='betpawa_ug', markets_enabled=0 WHERE id=1")
+            conn.execute("UPDATE bookmaker_profiles SET enabled=1 WHERE provider_id='betpawa_ug'")
             conn.execute(
                 """INSERT INTO fixtures
                    (match_id, competition_code, utc_date, status, home_team, away_team)
@@ -265,3 +270,5 @@ def test_legacy_candidate_endpoint_is_preview_only_and_requires_all_four_fresh_m
         with db() as conn:
             conn.execute("DELETE FROM fixtures WHERE match_id=?", (match_id,))
             conn.execute("DELETE FROM market_snapshots WHERE event_id=?", (event_id,))
+            if previous_provider:
+                conn.execute("UPDATE bookmaker_settings SET active_provider_id=? WHERE id=1", (previous_provider,))
