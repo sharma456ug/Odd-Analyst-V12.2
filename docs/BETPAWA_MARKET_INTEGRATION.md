@@ -98,7 +98,7 @@ All charts must be backed by persisted records and real API responses. Do not di
 
 ## Current implementation status
 
-This document specifies the integration contract. It does not claim that BetPawa pages have been inspected, that automated access is permitted, that Playwright selectors are known, or that a live market scanner is working. Those items require a permitted site inspection and real extraction tests. Production deployment remains disabled.
+This document specifies the integration contract. BetPawa automated access is blocked by its published terms; no BetPawa browser adapter will be built or tested unless explicit written permission is obtained. A replacement provider requires documented permission/licence, adapter tests, and real extraction verification. No live bookmaker scanner is working. Production deployment remains disabled.
 
 
 ## Multi-bookmaker Settings (V12.4)
@@ -134,7 +134,7 @@ Cross-bookmaker event matching currently requires exact normalized competition, 
 Dashboard modules:
 - `frontend/market-intelligence.js` renders provider price comparisons and per-provider movement charts using the authenticated API host supplied by the application.
 - `frontend/market-intelligence.css` provides responsive panel styling.
-- `frontend/bookmaker-settings.js` remains the provider/secret-status settings panel.
+- `frontend/bookmaker-settings.js` displays provider selection, source-access policy, and permitted alternative-provider secret-presence status.
 
 These are standalone frontend modules and have not yet been mounted into the original 216 KB `index.html`. No live bookmaker data has been collected. The comparison panel will remain empty until an authorized provider adapter sends real observations.
 
