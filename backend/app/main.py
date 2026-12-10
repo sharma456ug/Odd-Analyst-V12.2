@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hmac
+import math
 import os
 import sqlite3
 from contextlib import asynccontextmanager, contextmanager
@@ -19,6 +20,7 @@ API_TOKEN = os.getenv("SNIPER_API_TOKEN", "")
 APP_ENV = os.getenv("APP_ENV", "production")
 WORKER_ENABLED = os.getenv("SNIPER_WORKER_ENABLED", "false").lower() == "true"
 MAX_DB_MB = max(32, min(int(os.getenv("SNIPER_MAX_DB_MB", "256")), 2048))
+MAX_PREDICTIONS = max(100, min(int(os.getenv("SNIPER_MAX_PREDICTIONS", "25000")), 100000))
 TURSO_DATABASE_URL = os.getenv("TURSO_DATABASE_URL", "")
 TURSO_AUTH_TOKEN = os.getenv("TURSO_AUTH_TOKEN", "")
 
@@ -452,6 +454,13 @@ def predict_fixture(match_id: int) -> dict[str, Any]:
     probabilities = predict_scoreline(estimate["home_xg"], estimate["away_xg"])
     p = probabilities["probabilities"]
     with db() as conn:
+        existing = conn.execute(
+            "SELECT id FROM prediction_records WHERE fixture_id=? AND model_version=?",
+            (match_id, probabilities["model_version"]),
+        ).fetchone()
+        count = conn.execute("SELECT COUNT(*) AS n FROM prediction_records").fetchone()["n"]
+        if not existing and count >= MAX_PREDICTIONS:
+            raise HTTPException(status_code=507, detail="Prediction storage capacity reached")
         conn.execute(
             """INSERT OR IGNORE INTO prediction_records
                (fixture_id, model_version, p_home, p_draw, p_away)
@@ -487,6 +496,48 @@ def prediction_performance() -> dict[str, Any]:
             "AVG(CASE WHEN graded_at IS NOT NULL THEN brier_score END) AS mean_brier "
             "FROM prediction_records GROUP BY model_version ORDER BY model_version"
         ).fetchall()
+        graded_rows = conn.execute(
+            "SELECT p_home, p_draw, p_away, actual_outcome, brier_score "
+            "FROM prediction_records WHERE graded_at IS NOT NULL ORDER BY id DESC LIMIT 25000"
+        ).fetchall()
+
+    classes = {
+        "home": ("p_home", "HOME"),
+        "draw": ("p_draw", "DRAW"),
+        "away": ("p_away", "AWAY"),
+    }
+    calibration = {}
+    log_losses = []
+    for label, (probability_key, outcome_key) in classes.items():
+        bins = [
+            {"lower": i / 10, "upper": (i + 1) / 10, "count": 0,
+             "mean_predicted": None, "observed_frequency": None}
+            for i in range(10)
+        ]
+        for row in graded_rows:
+            probability = float(row[probability_key])
+            index = min(9, int(probability * 10))
+            bucket = bins[index]
+            bucket["count"] += 1
+            if bucket["mean_predicted"] is None:
+                bucket["mean_predicted"] = 0.0
+                bucket["observed_frequency"] = 0.0
+            bucket["mean_predicted"] += probability
+            bucket["observed_frequency"] += 1.0 if row["actual_outcome"] == outcome_key else 0.0
+        for bucket in bins:
+            if bucket["count"]:
+                bucket["mean_predicted"] /= bucket["count"]
+                bucket["observed_frequency"] /= bucket["count"]
+        calibration[label] = bins
+
+    for row in graded_rows:
+        actual_probability = {
+            "HOME": row["p_home"],
+            "DRAW": row["p_draw"],
+            "AWAY": row["p_away"],
+        }[row["actual_outcome"]]
+        log_losses.append(-math.log(max(1e-15, float(actual_probability))))
+
     return {
         "metric": "multiclass_brier_score",
         "lower_is_better": True,
@@ -494,8 +545,12 @@ def prediction_performance() -> dict[str, Any]:
         "total_predictions": summary["total"] or 0,
         "graded_predictions": summary["graded"] or 0,
         "mean_brier": summary["mean_brier"],
+        "mean_log_loss": (sum(log_losses) / len(log_losses)) if log_losses else None,
+        "calibration_bins": calibration,
+        "calibration_sample_threshold": 100,
+        "calibration_claim": "diagnostic_only; do not interpret bins with fewer than 100 graded samples",
         "by_model": rows,
-        "calibration_claim": "not_established; requires larger out-of-sample samples",
+        "storage": {"max_predictions": MAX_PREDICTIONS, "used": summary["total"] or 0},
     }
 
 
