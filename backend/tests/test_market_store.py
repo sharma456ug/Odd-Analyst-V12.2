@@ -1,5 +1,6 @@
 from pathlib import Path
 import sqlite3
+import pytest
 
 from app.market_ingest import normalize_market_observation
 from app.market_store import ensure_market_schema, persist_market_observations, compare_latest_market_prices
@@ -49,7 +50,7 @@ def test_latest_cross_bookmaker_comparison_uses_canonical_event_and_market_keys(
     comparison = result["items"][0]["comparison"]
     assert comparison["bookmaker_count"] == 2
     assert comparison["best_price"] == 2.35
-    assert comparison["price_spread"] == 0.15
+    assert comparison["price_spread"] == pytest.approx(0.15)
 
 
 def test_market_snapshot_capacity_is_bounded():
