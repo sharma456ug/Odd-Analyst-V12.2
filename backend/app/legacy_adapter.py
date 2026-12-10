@@ -49,6 +49,18 @@ def build_legacy_candidate(
         "away_team": str(fixture["away_team"]),
     }
     event_key = _event_key(event)
+    settings = conn.execute(
+        "SELECT active_provider_id FROM bookmaker_settings WHERE id=1"
+    ).fetchone()
+    if not settings or not settings["active_provider_id"]:
+        return {
+            "status": "not_ready",
+            "candidate": None,
+            "event_key": event_key,
+            "reason": "no_active_bookmaker_selected",
+            "integration_policy": "preview_only_no_legacy_state_mutation",
+        }
+    active_provider = str(settings["active_provider_id"])
     rows = conn.execute(
         """SELECT provider_id, market_key, selection_key, decimal_odds,
                   selection_status, observed_at_utc, event_id, source_url
@@ -65,7 +77,8 @@ def build_legacy_candidate(
         key = (row["provider_id"], row["market_key"], row["selection_key"])
         latest.setdefault(key, row)
 
-    providers = sorted({key[0] for key in latest})
+    # Respect the selected bookmaker exactly. Never silently fall back to another provider.
+    providers = [active_provider] if any(key[0] == active_provider for key in latest) else [active_provider]
     rejected = []
     for provider in providers:
         selected = {
@@ -139,6 +152,7 @@ def build_legacy_candidate(
         "status": "not_ready",
         "candidate": None,
         "event_key": event_key,
+        "active_provider_id": active_provider,
         "required_markets": ["1x2:home", "1x2:draw", "1x2:away", "over_under_2_5:over"],
         "rejected_providers": rejected,
         "integration_policy": "preview_only_no_legacy_state_mutation",
