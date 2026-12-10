@@ -410,6 +410,37 @@ def estimate_fixture(match_id: int) -> dict[str, Any]:
     }
 
 
+@app.get("/api/v1/backfill/status", dependencies=[Depends(require_auth)])
+def backfill_status() -> dict[str, Any]:
+    with db() as conn:
+        state = conn.execute(
+            "SELECT next_date, updated_at FROM history_backfill_state WHERE id=1"
+        ).fetchone()
+        completed = conn.execute(
+            "SELECT COUNT(*) AS n FROM fixtures WHERE status='FINISHED' "
+            "AND home_score IS NOT NULL AND away_score IS NOT NULL"
+        ).fetchone()["n"]
+        failed = conn.execute(
+            "SELECT COUNT(*) AS n FROM job_ledger WHERE idempotency_key LIKE 'history-backfill:%' "
+            "AND state='failed'"
+        ).fetchone()["n"]
+        latest = conn.execute(
+            "SELECT MAX(updated_at) AS t FROM job_ledger "
+            "WHERE idempotency_key LIKE 'history-backfill:%'"
+        ).fetchone()["t"]
+    return {
+        "enabled": False,
+        "mode": "manual_workflow_dispatch_only",
+        "next_date": state["next_date"] if state else None,
+        "cursor_updated_at": state["updated_at"] if state else None,
+        "completed_results_stored": completed,
+        "failed_windows": failed,
+        "last_backfill_job_update": latest,
+        "max_windows_per_run": 5,
+        "window_days": 7,
+    }
+
+
 @app.get("/api/v1/readiness", dependencies=[Depends(require_auth)])
 def readiness() -> dict[str, Any]:
     return {
