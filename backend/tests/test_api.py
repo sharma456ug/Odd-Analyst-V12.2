@@ -158,6 +158,7 @@ def test_fixture_worker_persists_and_deduplicates_with_mock_provider(monkeypatch
     from app import main, worker
     from datetime import datetime, timezone
 
+    monkeypatch.setattr(worker, "WORKER_ENABLED", True)
     match_id = 7654321
     fixture = {
         "id": match_id,
@@ -202,3 +203,24 @@ def test_live_readiness_checks_database_without_claiming_production_ready(client
 
 def test_live_readiness_is_authenticated(client):
     assert client.get("/api/v1/readiness/live").status_code == 401
+
+
+def test_fixture_worker_stays_disabled_even_if_database_flag_is_stale(monkeypatch):
+    from app import main, worker
+
+    monkeypatch.setattr(worker, "WORKER_ENABLED", False)
+    with main.db() as conn:
+        conn.execute("UPDATE system_settings SET autopilot_enabled=1 WHERE id=1")
+    monkeypatch.setenv("FOOTBALL_DATA_TOKEN", "must-not-be-used")
+
+    def forbidden_provider_call(*args, **kwargs):
+        raise AssertionError("provider must not be called while worker is disabled")
+
+    monkeypatch.setattr(worker, "fetch_matches", forbidden_provider_call)
+    result = worker.collect_fixtures()
+
+    assert result["status"] == "skipped"
+    assert "worker is disabled" in result["reason"]
+    assert "no provider request" in result["reason"]
+    with main.db() as conn:
+        conn.execute("UPDATE system_settings SET autopilot_enabled=0 WHERE id=1")
