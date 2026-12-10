@@ -1,0 +1,103 @@
+# BetPawa market intelligence integration (V12.4)
+
+## Purpose
+
+Add a read-only bookmaker market observation layer to Sniper Engine. This is a data-ingestion component, not a wagering bot. It does not place bets, create slips, submit stake values, or interact with cashier/deposit/withdrawal flows.
+
+## Credential placement
+
+Never put bookmaker credentials in `index.html`, frontend JavaScript, source files, commits, logs, screenshots, issue comments, or chat.
+
+When an authorized and terms-compliant browser integration is ready, configure these as server-side secrets:
+
+- `BETPAWA_USERNAME`: account login identifier, only if authenticated access is permitted and necessary.
+- `BETPAWA_PASSWORD`: account password, only if authenticated access is permitted and necessary.
+- `BETPAWA_BASE_URL`: `https://www.betpawa.ug`.
+- `PLAYWRIGHT_HEADLESS`: `true` for a background browser.
+- `BETPAWA_MARKETS_ENABLED`: `false` by default; enable only after access/terms review and adapter verification.
+
+Do not ask the user to paste credentials into ChatGPT. Use GitHub Actions secrets for a scheduled worker and Vercel server-side environment variables only if the browser worker is actually hosted there. Prefer public, unauthenticated fixture/market pages if the site permits them.
+
+## Browser safety boundary
+
+- Read-only navigation and extraction only.
+- No betslip, stake, submit, cashout, deposit, withdrawal, or account-changing interactions.
+- Do not evade CAPTCHA, MFA, bot detection, rate limits, access controls, geo-controls, or paywalls.
+- Stop on login challenges, access-denied pages, unexpected consent walls, or site errors.
+- Respect BetPawa's applicable terms and technical access restrictions. If automated extraction is not permitted, do not run the browser collector; use an authorized data source or manual import instead.
+- One browser session at a time; bounded navigation, explicit timeouts, conservative polling, and no tight retry loops.
+- Never persist passwords, cookies, storage-state files, or authorization headers in the repository or database. If authenticated sessions are approved, store browser state only in encrypted ephemeral storage and rotate/revoke it when finished.
+- Redact credentials and personal account information from logs.
+
+## Normalized ingestion contract
+
+The browser adapter must convert each observed event and market into a provider-neutral record before persistence:
+
+- provider, event_id, competition, kickoff_utc
+- home_team, away_team, event_status
+- market_key, market_name, selection_key, selection_name
+- decimal_odds, observed_at_utc, source_url
+- source_event_updated_at (when available)
+
+Validation:
+- Require stable provider event and market/selection identifiers.
+- Decimal odds must be finite and greater than 1.0.
+- Reject malformed or suspended/closed selections from active-market calculations while retaining a status observation if the schema supports it.
+- Preserve timestamped odds snapshots; never overwrite historical prices.
+- Deduplicate repeated observations by provider/event/market/selection/observed timestamp.
+- Keep bookmaker prices separate from model probabilities and from any de-vigged probabilities.
+- Record source and freshness; mark stale data and exclude it from current comparisons.
+- Do not manufacture missing markets or odds.
+
+## Scanning and retention
+
+The scanner should:
+1. Read the event/market catalogue exposed through permitted pages.
+2. Normalize all supported markets, not just 1X2.
+3. Store bounded snapshots with unique keys and configurable retention.
+4. Compare only the same event, market, selection, and compatible settlement rules.
+5. Reconcile disappeared, suspended, postponed, and settled markets.
+6. Feed verified snapshots into the existing prediction modules through a provider-neutral adapter.
+7. Keep a full audit trail of scan start/end, page count, records seen/accepted/rejected, errors, and last successful scan.
+
+No scan cadence is enabled by default. Set a conservative interval only after the website's access rules and observed rate limits are understood.
+
+## Original prediction system integration
+
+The original `index.html` is preserved and remains the source of truth for its existing engines. Integration must map its existing modules (de-vig, margin map, ghost pricer, lambda calibrator, strategy engine, memory/prediction tracking, and trackers) to normalized backend inputs rather than rewriting their formulas blindly.
+
+For each prediction, preserve:
+- model/module name and version
+- source fixture and market identifiers
+- bookmaker odds snapshot ID and timestamp
+- raw model probabilities
+- de-vig method and fair probabilities (where applicable)
+- market margin/overround
+- edge/value calculation and assumptions
+- confidence/sample-size and data-freshness warnings
+- final decision state, including an explicit NO BET outcome
+- later result, settlement rule, and grading record
+
+No module is considered integrated until its inputs and outputs are covered by tests and a reproducible comparison against the original UI.
+
+## Dashboard requirements
+
+The Command Centre should expose:
+- live fixture and market catalogue, with source and last-updated time
+- market coverage by competition and market type
+- odds movement charts and timestamped snapshots
+- bookmaker overround/margin distribution
+- model probability vs market-implied probability
+- edge distribution, with stale/invalid data excluded
+- module health and last execution per prediction engine
+- prediction counts, pending/graded counts, Brier score and log loss
+- calibration/reliability plots only when sample thresholds are met
+- scan history, errors, retry counts, and data-source health
+- database usage, retention, and capacity warnings
+- explicit read-only bookmaker connector status
+
+All charts must be backed by persisted records and real API responses. Do not display fabricated sample values as live data.
+
+## Current implementation status
+
+This document specifies the integration contract. It does not claim that BetPawa pages have been inspected, that automated access is permitted, that Playwright selectors are known, or that a live market scanner is working. Those items require a permitted site inspection and real extraction tests. Production deployment remains disabled.
