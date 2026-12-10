@@ -34,9 +34,10 @@ Official references:
 - https://oddsrelay.io/docs
 - https://oddsrelay.io/docs/reference
 - https://oddsrelay.io/docs/sample-data
+- https://oddsrelay.io/terms
 
-This is a candidate only, not an approved or integrated provider. Before activation:
-- create an account and review the current API/data terms and permitted retention/use;
+This is a candidate only, not an approved or integrated provider. Important licence boundary: the current published terms say the free 14-day trial can be used by a business to try the service, but paid self-serve plans are for personal use only. Business use or serving other people with the data or derived outputs requires an Enterprise Order. If Sniper Engine is intended for business/commercial use or will serve other users, do not use a paid self-serve plan; obtain written Enterprise terms first. The account holder must be at least 18. Before activation:
+- create an account and review the current API/data terms and permitted retention/use, including clauses 4–5 and the Acceptable Use Policy;
 - confirm the Uganda region, target bookmakers, required markets and expected token cost in the provider dashboard;
 - confirm the provider's source provenance and whether the desired bookmaker feeds are available on the selected plan;
 - approve the provider explicitly for this application.
