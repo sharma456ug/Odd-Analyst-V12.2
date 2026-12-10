@@ -1,0 +1,190 @@
+import os
+import tempfile
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+DB_FILE = Path(tempfile.gettempdir()) / "sniper-engine-v123-tests.sqlite3"
+if DB_FILE.exists():
+    DB_FILE.unlink()
+os.environ["SNIPER_API_TOKEN"] = "test-token"
+os.environ["APP_ENV"] = "test"
+os.environ["SNIPER_DB_PATH"] = str(DB_FILE)
+os.environ["SNIPER_WORKER_ENABLED"] = "false"
+
+from app.main import app, init_db
+from app.worker import normalize_match
+
+init_db()
+AUTH = {"Authorization": "Bearer test-token"}
+
+
+@pytest.fixture(scope="module")
+def client():
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+def test_health_is_public_and_minimal(client):
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"
+    assert "database" not in response.json()
+
+
+def test_private_endpoints_require_auth(client):
+    assert client.get("/api/v1/status").status_code == 401
+
+
+def test_settings_are_safe_by_default(client):
+    response = client.get("/api/v1/settings", headers=AUTH)
+    assert response.status_code == 200
+    assert response.json()["autopilot_enabled"] is False
+    assert response.json()["worker_enabled"] is False
+
+
+def test_autopilot_cannot_be_enabled_without_worker(client):
+    response = client.patch(
+        "/api/v1/settings",
+        headers=AUTH,
+        json={"autopilot_enabled": True},
+    )
+    assert response.status_code == 409
+
+
+def test_job_ledger_is_idempotent(client):
+    payload = {"idempotency_key": "test-job-0001", "job_type": "collect_fixtures"}
+    first = client.post("/api/v1/jobs", headers=AUTH, json=payload)
+    second = client.post("/api/v1/jobs", headers=AUTH, json=payload)
+    assert first.status_code == 202
+    assert second.status_code == 202
+    assert first.json()["id"] == second.json()["id"]
+
+
+def test_invalid_job_type_is_rejected(client):
+    response = client.post(
+        "/api/v1/jobs",
+        headers=AUTH,
+        json={"idempotency_key": "test-job-0002", "job_type": "place_bet"},
+    )
+    assert response.status_code == 422
+
+
+def test_status_reports_execution_disabled(client):
+    response = client.get("/api/v1/status", headers=AUTH)
+    assert response.status_code == 200
+    assert response.json()["execution"]["real_money_betting"] == "disabled"
+
+
+def test_fixture_normalization():
+    item = {
+        "id": 123,
+        "utcDate": "2026-12-10T18:00:00Z",
+        "status": "SCHEDULED",
+        "competition": {"code": "PL"},
+        "homeTeam": {"name": "Home FC"},
+        "awayTeam": {"name": "Away FC"},
+        "score": {"fullTime": {"home": None, "away": None}},
+        "lastUpdated": "2026-12-10T06:00:00Z",
+    }
+    row = normalize_match(item, "2026-12-10T07:00:00+00:00")
+    assert row is not None
+    assert row[0] == 123
+    assert row[1] == "PL"
+    assert row[6] is None and row[7] is None
+
+
+def test_fixture_normalization_rejects_incomplete_payload():
+    assert normalize_match({"id": "bad"}, "now") is None
+
+
+def test_fixture_list_is_authenticated_and_bounded(client):
+    from app.main import db
+    with db() as conn:
+        conn.execute(
+            """INSERT OR REPLACE INTO fixtures
+               (match_id, competition_code, utc_date, status, home_team, away_team,
+                home_score, away_score, source_updated_at, fetched_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (987654, "PL", "2026-12-11T18:00:00Z", "SCHEDULED",
+             "Test Home", "Test Away", None, None, "2026-12-10T00:00:00Z",
+             "2026-12-10T00:00:00Z"),
+        )
+    assert client.get("/api/v1/fixtures").status_code == 401
+    response = client.get("/api/v1/fixtures?date_from=2026-12-11&limit=999", headers=AUTH)
+    assert response.status_code == 200
+    assert response.json()["count"] == 1
+    assert response.json()["items"][0]["match_id"] == 987654
+
+
+def test_fixture_date_filter_rejects_invalid_date(client):
+    response = client.get("/api/v1/fixtures?date_from=not-a-date", headers=AUTH)
+    assert response.status_code == 400
+
+
+def test_dashboard_summary_counts_fixtures(client):
+    response = client.get("/api/v1/summary", headers=AUTH)
+    assert response.status_code == 200
+    assert response.json()["fixtures_total"] >= 1
+
+
+def test_worker_skips_without_provider_call_when_autopilot_off():
+    from app.worker import collect_fixtures
+    result = collect_fixtures()
+    assert result["status"] == "skipped"
+    assert "no provider request" in result["reason"]
+
+
+def test_production_database_fails_closed_without_turso(monkeypatch):
+    from app import main
+    monkeypatch.setattr(main, "APP_ENV", "production")
+    monkeypatch.setattr(main, "TURSO_DATABASE_URL", "")
+    monkeypatch.setattr(main, "TURSO_AUTH_TOKEN", "")
+    with pytest.raises(RuntimeError, match="Production requires a remote Turso"):
+        main._connect()
+
+
+def test_partial_turso_credentials_fail_closed(monkeypatch):
+    from app import main
+    monkeypatch.setattr(main, "APP_ENV", "test")
+    monkeypatch.setattr(main, "TURSO_DATABASE_URL", "libsql://example.turso.io")
+    monkeypatch.setattr(main, "TURSO_AUTH_TOKEN", "")
+    with pytest.raises(RuntimeError, match="Both TURSO_DATABASE_URL"):
+        main._connect()
+
+
+def test_fixture_worker_persists_and_deduplicates_with_mock_provider(monkeypatch):
+    from app import main, worker
+    from datetime import datetime, timezone
+
+    match_id = 7654321
+    fixture = {
+        "id": match_id,
+        "utcDate": datetime.now(timezone.utc).isoformat(),
+        "status": "SCHEDULED",
+        "competition": {"code": "PL"},
+        "homeTeam": {"name": "Mock Home"},
+        "awayTeam": {"name": "Mock Away"},
+        "score": {"fullTime": {"home": None, "away": None}},
+        "lastUpdated": datetime.now(timezone.utc).isoformat(),
+    }
+    with main.db() as conn:
+        conn.execute("UPDATE system_settings SET autopilot_enabled=1 WHERE id=1")
+    monkeypatch.setenv("FOOTBALL_DATA_TOKEN", "offline-test-token")
+    monkeypatch.setattr(worker, "fetch_matches", lambda token, date_from, date_to: [fixture])
+
+    first = worker.collect_fixtures()
+    assert first["status"] == "succeeded"
+    assert first["inserted"] == 1
+
+    second = worker.collect_fixtures()
+    assert second["status"] == "skipped"
+
+    with main.db() as conn:
+        stored = conn.execute(
+            "SELECT home_team, away_team FROM fixtures WHERE match_id=?", (match_id,)
+        ).fetchone()
+        conn.execute("UPDATE system_settings SET autopilot_enabled=0 WHERE id=1")
+    assert stored["home_team"] == "Mock Home"
+    assert stored["away_team"] == "Mock Away"
