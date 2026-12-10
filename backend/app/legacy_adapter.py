@@ -33,9 +33,18 @@ def build_legacy_candidate(
         raise ValueError("now_utc must be timezone-aware")
     now = now.astimezone(timezone.utc)
     cutoff = now - timedelta(minutes=freshness_minutes)
+    kickoff_raw = str(fixture["utc_date"])
+    try:
+        parsed_kickoff = datetime.fromisoformat(
+            kickoff_raw[:-1] + "+00:00" if kickoff_raw.endswith("Z") else kickoff_raw
+        )
+    except ValueError as exc:
+        raise ValueError("fixture kickoff must be an ISO-8601 timestamp") from exc
+    if parsed_kickoff.tzinfo is None or parsed_kickoff.utcoffset() is None:
+        raise ValueError("fixture kickoff must include a timezone")
     event = {
         "competition": str(fixture["competition_code"]),
-        "kickoff_utc": str(fixture["utc_date"]),
+        "kickoff_utc": parsed_kickoff.astimezone(timezone.utc).isoformat(timespec="seconds"),
         "home_team": str(fixture["home_team"]),
         "away_team": str(fixture["away_team"]),
     }
