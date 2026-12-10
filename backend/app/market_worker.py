@@ -42,7 +42,14 @@ def _validate_adapter(adapter: MarketProviderAdapter, base_url: str) -> None:
     if not adapter.start_urls or len(adapter.start_urls) > config.max_pages:
         raise MarketWorkerError("adapter start_urls must fit within the configured page budget")
     parsed_base = urlparse(base_url)
-    if parsed_base.scheme != "https" or not parsed_base.hostname:
+    try:
+        valid_base_port = parsed_base.port in (None, 443)
+    except ValueError:
+        valid_base_port = False
+    if (
+        parsed_base.scheme != "https" or not parsed_base.hostname
+        or parsed_base.username or parsed_base.password or not valid_base_port
+    ):
         raise MarketWorkerError("registered provider base URL is invalid")
     if parsed_base.hostname.lower() not in {host.lower() for host in config.allowed_hosts}:
         raise MarketWorkerError("registered provider host is not in the adapter allowlist")
@@ -135,7 +142,8 @@ def run_provider_collection(adapter: MarketProviderAdapter) -> dict[str, Any]:
         claimed = conn.execute(
             """UPDATE job_ledger
                SET state='running', updated_at=CURRENT_TIMESTAMP, detail=?
-               WHERE id=? AND state IN ('queued', 'failed')""",
+               WHERE id=? AND (state IN ('queued', 'failed')
+                   OR (state='running' AND updated_at < datetime('now', '-10 minutes')))""",
             (f"Collecting provider={provider_id}", job["id"]),
         )
         if claimed.rowcount != 1:
