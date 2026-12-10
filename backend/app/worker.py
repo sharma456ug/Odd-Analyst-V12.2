@@ -105,10 +105,17 @@ def collect_fixtures() -> dict[str, Any]:
         ).fetchone()
         if job["state"] == "succeeded":
             return {"status": "skipped", "reason": "this hourly sync already succeeded"}
-        conn.execute(
-            "UPDATE job_ledger SET state='running', updated_at=CURRENT_TIMESTAMP, detail=? WHERE id=?",
+        claim = conn.execute(
+            """UPDATE job_ledger
+               SET state='running', updated_at=CURRENT_TIMESTAMP, detail=?
+               WHERE id=? AND state IN ('queued','failed')""",
             (f"Fetching {date_from} through {date_to}", job["id"]),
         )
+        if claim.rowcount != 1:
+            return {
+                "status": "skipped",
+                "reason": "this hourly sync is already claimed or claim could not be verified",
+            }
 
     try:
         matches = fetch_matches(token, date_from, date_to)
