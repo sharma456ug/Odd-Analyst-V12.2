@@ -40,6 +40,7 @@ This is a candidate only, not an approved or integrated provider. Important lice
 - create an account and review the current API/data terms and permitted retention/use, including clauses 4–5 and the Acceptable Use Policy;
 - confirm the Uganda region, target bookmakers, required markets and expected token cost in the provider dashboard;
 - confirm the provider's source provenance and whether the desired bookmaker feeds are available on the selected plan;
+- after approval and key creation, set `ODDSRELAY_KEY` in the worker secret manager and run `python -m app.setup_diagnostics`; its OddsRelay check uses `quote=true` only and does not request a priced odds board;
 - approve the provider explicitly for this application.
 
 If adopted, use an API adapter with `ODDSRELAY_KEY` on the server/worker only. Do not automate bookmaker websites to obtain the same data. The existing Playwright framework remains a separate, disabled option for other sources only where their terms and written permissions allow automated access.
@@ -56,7 +57,7 @@ For fixture workflows:
 For a future market-worker workflow, only after the provider adapter has been reviewed:
 - `ODDSRELAY_KEY` (if OddsRelay is approved)
 
-Do not add API secrets to GitHub Actions variables. Use secrets. Do not add secrets to pull-request workflows from forks. The current CI test workflow does not need production credentials.
+Do not add API secrets to GitHub Actions variables. Use secrets. Do not add secrets to pull-request workflows from forks. The current CI test workflow does not need production credentials. The V12.4 CI workflow must first be added to the default branch through the separate workflow-only PR; the draft application PR cannot trigger it until that bootstrap is merged. After the workflow is available on `main`, manually run Backend CI against `v12.4-market-intelligence-foundation` or push a new commit to that branch.
 
 ## 5. Secure Command Centre host
 
