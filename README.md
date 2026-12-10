@@ -7,8 +7,8 @@ The original single-file browser interface is preserved in `index.html`. V12.3 b
 - **Original frontend:** preserved; the V12.2 `index.html` blob is unchanged.
 - **Backend foundation:** FastAPI API, bearer-token authentication, Turso/SQLite adapter, bounded fixture storage, authenticated fixture/summary endpoints and idempotent job ledger.
 - **Fixture worker:** hourly GitHub Actions workflow using football-data.org v4; one provider request per run, no tight retry loop, and no collection while Autopilot is OFF.
-- **Local verification:** 16 tests passed against the committed backend source; Python compilation passed.
-- **GitHub Actions CI:** no run/status recorded for this branch; CI is not verified.
+- **Local verification:** the current V12.4 full suite has not been executed from a clean checkout; do not treat earlier partial test results as current verification.
+- **GitHub Actions CI:** no run/status recorded for the current branch head. The CI bootstrap PR must be merged before the V12.4 pull-request workflow can run.
 - **Vercel:** project linking is blocked because the connected Vercel team does not have admin/write access to this repository (`repo_no_access`).
 - **Turso/provider credentials:** not provisioned or live-tested.
 - **Autopilot:** OFF by default. Enabling is rejected until a worker is deployed and verified.
