@@ -7,8 +7,6 @@ services:
     startCommand: cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
-      - key: PYTHONPATH
-        value: backend
       - key: APP_ENV
         value: production
       - key: SNIPER_API_TOKEN
