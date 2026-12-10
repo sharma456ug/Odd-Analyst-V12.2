@@ -394,8 +394,13 @@ def get_bookmaker_settings() -> dict[str, Any]:
     with db() as conn:
         settings = conn.execute("SELECT * FROM bookmaker_settings WHERE id=1").fetchone()
         profiles = conn.execute(
-            "SELECT provider_id, display_name, base_url, enabled, created_at, updated_at "
-            "FROM bookmaker_profiles ORDER BY display_name"
+            """SELECT p.provider_id, p.display_name, p.base_url, p.enabled,
+                      p.created_at, p.updated_at, r.adapter_version,
+                      r.mapping_version, r.access_review_status,
+                      r.enabled AS adapter_enabled, r.reviewed_at
+               FROM bookmaker_profiles p
+               LEFT JOIN bookmaker_adapter_registry r ON r.provider_id=p.provider_id
+               ORDER BY p.display_name"""
         ).fetchall()
     providers = []
     for profile in profiles:
@@ -406,11 +411,19 @@ def get_bookmaker_settings() -> dict[str, Any]:
             "selected": provider_id == settings["active_provider_id"],
             "adapter_status": (
                 "blocked_by_published_terms" if provider_id == "betpawa_ug"
+                else "verified_enabled" if profile["access_review_status"] == "verified"
+                    and profile["adapter_enabled"]
+                else "pending_review" if profile["access_review_status"] == "pending"
                 else "not_registered"
             ),
+            "adapter_version": profile["adapter_version"],
+            "mapping_version": profile["mapping_version"],
+            "access_review_status": profile["access_review_status"],
+            "adapter_enabled": bool(profile["adapter_enabled"]) if profile["adapter_enabled"] is not None else False,
+            "reviewed_at": profile["reviewed_at"],
             "access_status": (
                 "automated_access_prohibited" if provider_id == "betpawa_ug"
-                else "not_reviewed"
+                else profile["access_review_status"] or "not_reviewed"
             ),
             "access_note": (
                 "Published terms prohibit automated scripts/bots and AI-system development or validation using site content."
