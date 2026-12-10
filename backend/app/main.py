@@ -20,6 +20,7 @@ from app.market_ingest import MarketRecordError, normalize_market_observation
 from app.market_store import ensure_market_schema, persist_market_observations, compare_latest_market_prices
 from app.market_alignment import align_model_with_market
 from app.legacy_adapter import build_legacy_candidate
+from app.browser_auth import install_browser_session_auth
 
 APP_VERSION = "12.4.0"
 DB_PATH = Path(os.getenv("SNIPER_DB_PATH", "./data/sniper.sqlite3"))
@@ -229,6 +230,9 @@ app = FastAPI(
     docs_url="/docs" if APP_ENV != "production" else None,
     redoc_url=None,
 )
+
+
+install_browser_session_auth(app, api_token_provider=lambda: API_TOKEN)
 
 
 def require_auth(authorization: str | None = Header(default=None)) -> None:
