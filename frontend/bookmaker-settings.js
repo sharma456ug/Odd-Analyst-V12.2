@@ -181,7 +181,9 @@ export function mountBookmakerSettings({ root, apiFetch }) {
   };
 
   refresh().catch((error) => {
-    root.innerHTML = `<section class="bookmaker-settings"><p role="alert">${escapeHtml(error.message)}</p></section>`;
+    if (!disposed) {
+      root.innerHTML = `<section class="bookmaker-settings"><p role="alert">${escapeHtml(error.message)}</p></section>`;
+    }
   });
 
   return {
