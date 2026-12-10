@@ -53,7 +53,11 @@ def _configured_origin() -> str:
         "localhost", "127.0.0.1", "testserver"
     }
     allowed = {"https", "http"} if local else {"https"}
-    if not origin or parsed.scheme not in allowed or not parsed.netloc or parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+    try:
+        parsed.port
+    except ValueError as exc:
+        raise RuntimeError("SNIPER_WEB_ORIGIN contains an invalid port") from exc
+    if not origin or parsed.scheme not in allowed or not parsed.netloc or parsed.username or parsed.password or parsed.path not in ("", "/") or parsed.query or parsed.fragment:
         raise RuntimeError("SNIPER_WEB_ORIGIN must be an exact HTTPS origin")
     return f"{parsed.scheme}://{parsed.netloc}"
 
@@ -62,8 +66,8 @@ def _require_origin(request: Request) -> None:
         expected = _configured_origin()
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    if request.headers.get("origin") != expected:
-        raise HTTPException(status_code=403, detail="Request origin is not allowed")
+    if request.headers.get("origin") != expected or request.headers.get("host") != urlsplit(expected).netloc:
+        raise HTTPException(status_code=403, detail="Request origin or host is not allowed")
     fetch_site = request.headers.get("sec-fetch-site")
     if fetch_site and fetch_site not in {"same-origin", "none"}:
         raise HTTPException(status_code=403, detail="Cross-site request is blocked")
