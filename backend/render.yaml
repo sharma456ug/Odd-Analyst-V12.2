@@ -3,14 +3,21 @@ services:
     name: sniper-engine-api
     runtime: python
     plan: free
-    rootDir: backend
-    buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    buildCommand: pip install -r backend/requirements.txt
+    startCommand: cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
+      - key: PYTHONPATH
+        value: backend
       - key: APP_ENV
         value: production
       - key: SNIPER_API_TOKEN
+        sync: false
+      - key: SNIPER_SESSION_SECRET
+        sync: false
+      - key: SNIPER_WEB_PASSWORD_HASH
+        sync: false
+      - key: SNIPER_WEB_ORIGIN
         sync: false
       - key: TURSO_DATABASE_URL
         sync: false
