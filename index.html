@@ -325,6 +325,17 @@ tr.no-val td{opacity:.35;}
 @media(min-width:1024px){.ga{grid-template-columns:repeat(5,1fr)}.mod-grid{grid-template-columns:repeat(4,1fr)}}
 @media(min-width:1400px){.wrap{max-width:1100px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* V12.4 development status panel — visible, read-only, no deployment required */
+.v124-dev-panel{margin:12px auto 0;max-width:1440px;padding:14px 18px;border:1px solid rgba(56,189,248,.35);border-radius:14px;background:linear-gradient(120deg,rgba(56,189,248,.09),rgba(167,139,250,.07));}
+.v124-dev-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.v124-dev-head strong{color:var(--cyan);font-size:.82rem;letter-spacing:.12em}
+.v124-dev-head a{font-size:.78rem;font-weight:700}
+.v124-dev-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-top:12px}
+.v124-dev-item{padding:9px 11px;border:1px solid var(--border);border-radius:9px;background:rgba(7,9,15,.55);font-size:.78rem}
+.v124-dev-item b{display:block;font-size:.76rem;margin-bottom:3px}
+.v124-dev-item span{color:var(--text-dim)}
+.v124-dev-note{margin-top:10px;color:var(--text-dim);font-size:.72rem}
 </style>
 </head>
 <body>
@@ -333,6 +344,23 @@ tr.no-val td{opacity:.35;}
   <div class="hdr-text"><h1>Sniper Engine <span style="opacity:.55;font-size:.9em">v12.2 Ultra</span></h1><p id="hdr-sub">ICB · ISV · RoR · Correlation · League Intel · School Brain · File System</p></div>
   <div class="hdr-right"><span class="lbl">EAT · Kampala</span><b class="clk" id="clk">--:--:--</b></div>
 </div>
+
+<section class="v124-dev-panel" aria-label="V12.4 development status">
+  <div class="v124-dev-head">
+    <strong>V12.4 · DEVELOPMENT CONTROL PLANE</strong>
+    <a href="https://github.com/sharma456ug/Odd-Analyst-V12.2/tree/v12.4-market-intelligence-foundation" target="_blank" rel="noopener noreferrer">OPEN GITHUB DEVELOPMENT BRANCH ↗</a>
+  </div>
+  <div class="v124-dev-grid">
+    <div class="v124-dev-item"><b>Bookmaker selection</b><span>Selected provider enforced; no silent fallback.</span></div>
+    <div class="v124-dev-item"><b>Market intelligence</b><span>Comparison and de-vig API implemented; live feed not connected.</span></div>
+    <div class="v124-dev-item"><b>Legacy compatibility</b><span>Read-only candidate preview; original engine state protected.</span></div>
+    <div class="v124-dev-item"><b>Secure host bridge</b><span>Pending; no browser token storage or direct backend connection.</span></div>
+    <div class="v124-dev-item"><b>Automated verification</b><span>Tests committed; execution and CI results still unverified.</span></div>
+    <div class="v124-dev-item"><b>Production release</b><span>Not deployed. Main branch and live betting remain untouched.</span></div>
+  </div>
+  <p class="v124-dev-note">Development status only. This panel does not imply that backend services, bookmaker collection, or production deployment are active.</p>
+</section>
+
 <nav class="nav"><div class="nav-inner" id="nav"></div></nav>
 <div class="fs-bar" id="fs-bar" style="display:none">
   <span class="fs-dot disconnected" id="fs-dot"></span>
