@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+import os
 from typing import Any
 from urllib.parse import urlparse
 
@@ -23,6 +24,40 @@ class PlaywrightProviderConfig:
     headless: bool = True
     timeout_ms: int = 15_000
     max_pages: int = 10
+
+
+def load_provider_config(
+    provider_id: str,
+    environ: dict[str, str] | None = None,
+) -> PlaywrightProviderConfig:
+    """Load non-secret Playwright settings from the worker environment."""
+    env = os.environ if environ is None else environ
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{1,47}", provider_id):
+        raise ProviderAccessError("invalid provider identifier")
+    prefix = "BOOKMAKER_" + re.sub(r"[^A-Z0-9]", "_", provider_id.upper())
+    hosts = tuple(
+        host.strip().lower()
+        for host in env.get(prefix + "_ALLOWED_HOSTS", "").split(",")
+        if host.strip()
+    )
+    if not hosts:
+        raise ProviderAccessError("provider host allowlist is not configured")
+    try:
+        timeout_ms = int(env.get("PLAYWRIGHT_TIMEOUT_MS", "15000"))
+        max_pages = int(env.get("PLAYWRIGHT_MAX_PAGES", "10"))
+    except ValueError as exc:
+        raise ProviderAccessError("Playwright limits must be valid integers") from exc
+    headless_value = env.get("PLAYWRIGHT_HEADLESS", "true").lower()
+    if headless_value not in {"true", "false"}:
+        raise ProviderAccessError("PLAYWRIGHT_HEADLESS must be true or false")
+    return PlaywrightProviderConfig(
+        provider_id=provider_id,
+        allowed_hosts=hosts,
+        access_permitted=env.get(prefix + "_ACCESS_APPROVED", "false").lower() == "true",
+        headless=headless_value == "true",
+        timeout_ms=timeout_ms,
+        max_pages=max_pages,
+    )
 
 
 class PlaywrightReadOnlySession:
