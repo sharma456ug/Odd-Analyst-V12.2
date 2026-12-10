@@ -1041,22 +1041,34 @@ def backfill_status() -> dict[str, Any]:
 
 @app.get("/api/v1/readiness", dependencies=[Depends(require_auth)])
 def readiness() -> dict[str, Any]:
+    turso_configured = bool(TURSO_DATABASE_URL and TURSO_AUTH_TOKEN)
+    fixture_source_configured = bool(os.getenv("FOOTBALL_DATA_TOKEN"))
+    browser_session_configured = all((
+        os.getenv("SNIPER_SESSION_SECRET", "").encode("utf-8").__len__() >= 32,
+        bool(os.getenv("SNIPER_WEB_PASSWORD_HASH")),
+        bool(os.getenv("SNIPER_WEB_ORIGIN")),
+        bool(API_TOKEN),
+    ))
     return {
-        "api": "ready",
-        "database": "ready",
+        "api": "api_token_configured" if API_TOKEN else "api_token_missing",
+        "database": "remote_turso_credentials_configured" if turso_configured else "local_sqlite_development_only",
         "worker": "not_deployed" if not WORKER_ENABLED else "configured_not_end_to_end_verified",
-        "external_data_sources": "football_data_token_required",
+        "external_data_sources": "football_data_token_configured" if fixture_source_configured else "football_data_token_missing",
         "historical_backfill": "manual_only_not_run",
         "probability_model": "dixon_coles_core_implemented",
         "expected_goals_features": "historical_sample_required",
         "prediction_grading": "implemented_waiting_for_predictions_and_results",
         "calibration": "not_established",
-        "frontend_integration": "composition_implemented_secure_auth_bridge_pending",
+        "frontend_integration": (
+            "browser_session_bridge_configured_not_host_verified"
+            if browser_session_configured else "browser_session_bridge_implemented_configuration_pending"
+        ),
         "bookmaker_browser": "not_configured",
+        "market_data_provider": "not_approved_or_configured",
         "market_snapshot_store": "implemented_bounded_idempotent",
         "market_comparison_api": "implemented_awaiting_live_provider_data",
         "model_market_alignment": "implemented_waiting_for_fresh_complete_market_data",
-        "command_centre_composition": "implemented_not_mounted_auth_bridge_pending",
+        "command_centre_composition": "login_entrypoint_implemented_not_mounted",
         "legacy_engine_adapter": "read_only_candidate_preview_implemented_not_mounted",
         "real_money_execution": "disabled",
         "production_ready": False,
