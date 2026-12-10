@@ -133,7 +133,15 @@ export function mountSniperCommandCentre({ root, apiFetch }) {
         request("/api/v1/summary"),
         request("/api/v1/performance"),
         request("/api/v1/readiness"),
-        Promise.all([\n          request("/api/v1/fixtures?match_status=SCHEDULED&limit=125"),\n          request("/api/v1/fixtures?match_status=TIMED&limit=125"),\n        ]).then(([scheduled, timed]) => ({\n          items: [...(scheduled.items || []), ...(timed.items || [])]\n            .filter((item, index, all) => all.findIndex((x) => x.match_id === item.match_id) === index)\n            .sort((a, b) => String(a.utc_date).localeCompare(String(b.utc_date)))\n            .slice(0, 200),\n        })),
+        Promise.all([
+          request("/api/v1/fixtures?match_status=SCHEDULED&limit=125"),
+          request("/api/v1/fixtures?match_status=TIMED&limit=125"),
+        ]).then(([scheduled, timed]) => ({
+          items: [...(scheduled.items || []), ...(timed.items || [])]
+            .filter((item, index, all) => all.findIndex((x) => x.match_id === item.match_id) === index)
+            .sort((a, b) => String(a.utc_date).localeCompare(String(b.utc_date)))
+            .slice(0, 200),
+        })),
       ]);
       if (!disposed) render({ status, summary, performance, readiness, fixtureData });
     } catch (error) {
