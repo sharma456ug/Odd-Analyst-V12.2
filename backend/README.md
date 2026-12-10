@@ -10,6 +10,7 @@ This is an additive backend for the existing V12.2 browser interface. The origin
 - Central settings API, fixture list and dashboard summary endpoints.
 - Authenticated Dixon–Coles scoreline analysis endpoint using explicit expected-goals inputs; returns normalized 1X2, totals, BTTS and top scorelines.
 - Historical expected-goals estimator using prior completed fixtures, home/away splits and league-average shrinkage; refuses insufficient samples.
+- Manual-only, resumable historical results backfill in bounded seven-day windows; only completed score results are stored, with a persistent cursor and fixture-cap enforcement.
 - Autopilot is OFF by default and cannot be enabled until a worker is explicitly marked available.
 - Real-money bet execution is not implemented.
 
@@ -53,6 +54,7 @@ The workflow is on the development branch. GitHub scheduled workflows run from t
 - `GET /api/v1/jobs` and `POST /api/v1/jobs` — idempotent operational ledger.
 - `POST /api/v1/analyze` — authenticated Dixon–Coles probabilities from caller-supplied home/away expected goals and low-score correction parameter.
 - `POST /api/v1/fixtures/{match_id}/estimate` — estimate a stored fixture using only earlier finished matches from the same competition; returns an explicit not-ready response when sample thresholds are unmet.
+- `.github/workflows/sniper-history-backfill.yml` — manual-only GitHub Actions workflow; each run processes at most five seven-day windows and resumes from the stored cursor. Requires the three repository secrets.
 - `GET /api/v1/readiness` — reports missing components; production_ready remains false.
 
 ## Vercel repository access
@@ -67,4 +69,4 @@ The connected Vercel workspace currently has no project linked to this repositor
 
 ## Not production complete
 
-Turso has not yet been provisioned or connectivity-tested. The worker has not run against a real provider token. The API has not been deployed to a persistent production host. Frontend integration, data-provider coverage for injuries/lineups/odds, player availability and odds data, advanced team-strength estimation, out-of-sample calibration, learning compaction, incident automation, frontend integration, and end-to-end tests remain incomplete. The current model is a mathematical probability calculator, not a validated betting edge or a recommendation engine. The current collector only retains a short rolling fixture window; a bounded historical backfill pipeline is still required before this estimator will usually have enough prior competition data. No bookmaker login automation or real-money bet placement endpoint exists.
+Turso has not yet been provisioned or connectivity-tested. The worker has not run against a real provider token. The API has not been deployed to a persistent production host. Frontend integration, data-provider coverage for injuries/lineups/odds, player availability and odds data, advanced team-strength estimation, out-of-sample calibration, learning compaction, incident automation, frontend integration, and end-to-end tests remain incomplete. The current model is a mathematical probability calculator, not a validated betting edge or a recommendation engine. Historical backfill is implemented but not yet run: it requires Turso and football-data.org secrets, is manually triggered, and processes a maximum of five seven-day windows per invocation. No bookmaker login automation or real-money bet placement endpoint exists.
