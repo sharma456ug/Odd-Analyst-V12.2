@@ -1,6 +1,6 @@
-# Sniper Engine API — V12.3 foundation
+# Sniper Engine API — V12.4 development foundation
 
-This is an additive backend for the existing V12.2 browser interface. The original `index.html` remains unchanged.
+This is an additive backend for the existing V12.2 browser interface. The original prediction modules remain intact; the development branch adds a clearly labelled V12.4 status panel to `index.html`.
 
 ## Implemented foundation
 
@@ -29,6 +29,10 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 Health: `GET /health`. Private API endpoints require `Authorization: Bearer <SNIPER_API_TOKEN>`.
+
+## Test database isolation
+
+Run backend tests from `backend/` with `pytest -q`. The shared test configuration forces `APP_ENV=test`. The database connector refuses to initialize when either Turso credential is present in test mode, so tests cannot write to a remote Turso database. Use a separate local test database; never point the test suite at production data.
 
 ## Database setup
 
