@@ -111,3 +111,27 @@ def test_market_ingest_rejects_unregistered_provider_and_invalid_provenance():
         json={"provider_id": "betpawa_ug", "observations": [bad_source]},
     )
     assert invalid.status_code == 422
+
+
+def test_market_history_returns_chronological_quotes_for_one_provider():
+    reset_market_data()
+    response = client.post(
+        "/api/v1/markets/observations",
+        headers=AUTH,
+        json={"provider_id": "betpawa_ug", "observations": [
+            observation("history-event", 2.10, "2026-12-10T10:00:00Z"),
+            observation("history-event", 2.20, "2026-12-10T10:05:00Z"),
+        ]},
+    )
+    assert response.status_code == 201
+    history = client.get(
+        "/api/v1/markets/history",
+        headers=AUTH,
+        params={
+            "provider_id": "betpawa_ug", "event_id": "history-event",
+            "market_key": "full_time_result", "selection_key": "home",
+        },
+    )
+    assert history.status_code == 200
+    quotes = history.json()["items"]
+    assert [quote["decimal_odds"] for quote in quotes] == [2.10, 2.20]
