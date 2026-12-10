@@ -1,11 +1,13 @@
 import { createSameOriginApiFetch, createBrowserCsrfTokenProvider } from "./same-origin-api-bridge.js";
 import { mountSniperCommandCentre } from "./sniper-command-centre.js";
 
-/**
- * Mount a password gate and then the authenticated Command Centre.
- * The password is submitted once to the same-origin session endpoint; neither
- * it nor the backend API token is persisted in browser storage.
- */
+function escapeText(value) {
+  return String(value).replace(/[&<>"]/g, (char) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;",
+  }[char]));
+}
+
+/** Mount a password gate and then the authenticated Command Centre. */
 export function mountSniperBrowserApp({ root, fetchImpl = globalThis.fetch } = {}) {
   if (!root || typeof fetchImpl !== "function") {
     throw new TypeError("A root element and Fetch-compatible implementation are required.");
@@ -24,7 +26,7 @@ export function mountSniperBrowserApp({ root, fetchImpl = globalThis.fetch } = {
           <input id="sniper-login-password" name="password" type="password"
             autocomplete="current-password" required maxlength="1024" />
           <button type="submit">Sign in</button>
-          <p id="sniper-login-error" role="alert">${String(message).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]))}</p>
+          <p id="sniper-login-error" role="alert">${escapeText(message)}</p>
         </form>
       </main>`;
     const form = root.querySelector("#sniper-login-form");
@@ -39,11 +41,8 @@ export function mountSniperBrowserApp({ root, fetchImpl = globalThis.fetch } = {
       if (error) error.textContent = "Signing in…";
       try {
         const response = await fetchImpl("/auth/login", {
-          method: "POST",
-          mode: "same-origin",
-          credentials: "same-origin",
-          cache: "no-store",
-          redirect: "error",
+          method: "POST", mode: "same-origin", credentials: "same-origin",
+          cache: "no-store", redirect: "error",
           headers: { "Content-Type": "application/json", Accept: "application/json" },
           body: JSON.stringify({ password }),
         });
@@ -54,7 +53,39 @@ export function mountSniperBrowserApp({ root, fetchImpl = globalThis.fetch } = {
         if (passwordInput) passwordInput.value = "";
         const csrfTokenProvider = createBrowserCsrfTokenProvider({ fetchImpl });
         const apiFetch = createSameOriginApiFetch({ fetchImpl, csrfTokenProvider });
-        if (!disposed) commandCentre = mountSniperCommandCentre({ root, apiFetch });
+        if (disposed) return;
+        root.innerHTML = `
+          <div class="sniper-session-toolbar">
+            <span>Authenticated Command Centre</span>
+            <button id="sniper-logout" type="button">Sign out</button>
+          </div>
+          <div id="sniper-command-centre-app"></div>
+          <p id="sniper-session-error" role="alert"></p>`;
+        const appRoot = root.querySelector("#sniper-command-centre-app");
+        commandCentre = mountSniperCommandCentre({ root: appRoot, apiFetch });
+        root.querySelector("#sniper-logout")?.addEventListener("click", async () => {
+          const logoutButton = root.querySelector("#sniper-logout");
+          const sessionError = root.querySelector("#sniper-session-error");
+          if (logoutButton) logoutButton.disabled = true;
+          try {
+            const csrfToken = await csrfTokenProvider();
+            const logoutResponse = await fetchImpl("/auth/logout", {
+              method: "POST", mode: "same-origin", credentials: "same-origin",
+              cache: "no-store", redirect: "error",
+              headers: { Accept: "application/json", "X-CSRF-Token": csrfToken },
+            });
+            const logoutBody = await logoutResponse.json().catch(() => ({}));
+            if (!logoutResponse.ok || logoutBody.authenticated !== false) {
+              throw new Error(logoutBody.detail || "Sign out failed.");
+            }
+            commandCentre?.unmount();
+            commandCentre = null;
+            renderLogin();
+          } catch (err) {
+            if (sessionError) sessionError.textContent = err?.message || "Sign out failed.";
+            if (logoutButton) logoutButton.disabled = false;
+          }
+        });
       } catch (err) {
         if (!disposed) {
           if (passwordInput) passwordInput.value = "";
