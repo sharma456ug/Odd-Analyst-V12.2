@@ -13,7 +13,7 @@ os.environ["APP_ENV"] = "test"
 os.environ["SNIPER_DB_PATH"] = str(DB_FILE)
 os.environ["SNIPER_WORKER_ENABLED"] = "false"
 
-from app.main import app, init_db
+from app.main import app, db, init_db
 from app.worker import normalize_match
 
 init_db()
@@ -252,3 +252,39 @@ def test_fixture_worker_does_not_reclaim_an_already_running_hourly_job(monkeypat
     assert "already claimed" in result["reason"] or "claim could not be verified" in result["reason"]
     with main.db() as conn:
         conn.execute("DELETE FROM job_ledger WHERE idempotency_key=?", (key,))
+
+
+
+def test_job_ledger_retention_preserves_active_jobs():
+    prefix = "retention-regression-"
+    active_key = prefix + "old-active"
+    with db() as conn:
+        conn.execute(
+            """INSERT OR REPLACE INTO job_ledger
+               (idempotency_key, job_type, state, detail)
+               VALUES (?, 'collect_fixtures', 'running', 'must be retained')""",
+            (active_key,),
+        )
+        for index in range(5001):
+            conn.execute(
+                """INSERT OR REPLACE INTO job_ledger
+                   (idempotency_key, job_type, state, detail)
+                   VALUES (?, 'collect_fixtures', 'succeeded', 'terminal history')""",
+                (f"{prefix}terminal-{index}",),
+            )
+
+    init_db()
+
+    with db() as conn:
+        active = conn.execute(
+            "SELECT state FROM job_ledger WHERE idempotency_key=?", (active_key,)
+        ).fetchone()
+        terminal_count = conn.execute(
+            """SELECT COUNT(*) AS n FROM job_ledger
+               WHERE idempotency_key LIKE ? AND state IN ('succeeded','failed','skipped')""",
+            (prefix + "terminal-%",),
+        ).fetchone()["n"]
+
+    assert active is not None
+    assert active["state"] == "running"
+    assert terminal_count == 5000
