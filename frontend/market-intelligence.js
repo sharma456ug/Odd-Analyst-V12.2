@@ -48,6 +48,7 @@ export function mountMarketIntelligence({ root, apiFetch }) {
 
   const render = (data) => {
     if (disposed) return;
+    historyVersions.clear();
     currentItems = data.items || [];
     const cards = currentItems.map((group, index) => {
       const prices = Object.entries(group.prices || {});
