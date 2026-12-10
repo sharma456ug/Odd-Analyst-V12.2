@@ -87,3 +87,13 @@ def test_performance_endpoint_is_authenticated_and_explicit_about_calibration():
     assert response.status_code == 200
     assert response.json()["metric"] == "multiclass_brier_score"
     assert "not_established" in response.json()["calibration_claim"]
+
+
+
+def test_walk_forward_endpoint_is_authenticated_and_bounded():
+    assert client.get("/api/v1/evaluate?competition_code=EST3").status_code == 401
+    bad = client.get("/api/v1/evaluate?competition_code=EST3&limit=201", headers=AUTH)
+    assert bad.status_code == 400
+    response = client.get("/api/v1/evaluate?competition_code=NO_DATA&limit=10", headers=AUTH)
+    assert response.status_code == 200
+    assert response.json()["evaluation"]["status"] == "insufficient_data"
