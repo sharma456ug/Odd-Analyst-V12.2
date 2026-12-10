@@ -5,10 +5,12 @@ on:
     branches: [main, v12.3-autopilot-foundation, v12.4-market-intelligence-foundation]
     paths:
       - "backend/**"
+      - "frontend/**"
       - ".github/workflows/backend-ci.yml"
   pull_request:
     paths:
       - "backend/**"
+      - "frontend/**"
       - ".github/workflows/backend-ci.yml"
 
 permissions:
@@ -37,3 +39,5 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python -m compileall -q app tests
       - run: pytest -q
+      - name: Test secure frontend bridge
+        run: node --test ../frontend/tests/*.test.mjs
