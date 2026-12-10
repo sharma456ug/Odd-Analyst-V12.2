@@ -38,6 +38,7 @@ def test_rejects_credentials_custom_ports_and_invalid_timeout():
     for url in (
         "https://user:pass@odds.example/markets",
         "https://odds.example:8443/markets",
+        "https://odds.example:bad/markets",
     ):
         with pytest.raises(ProviderAccessError):
             session.validate_target(url)
