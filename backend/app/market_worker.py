@@ -35,6 +35,37 @@ class MarketWorkerError(RuntimeError):
     """Raised when a provider collection cycle cannot safely proceed."""
 
 
+def validate_registry_approval(
+    provider_id: str,
+    base_url: str,
+    config: PlaywrightProviderConfig,
+    registry_row: Any,
+    environ: dict[str, str] | None = None,
+) -> None:
+    """Require a persisted verified adapter and matching server-side approval."""
+    env = os.environ if environ is None else environ
+    if not registry_row:
+        raise MarketWorkerError("provider adapter is not registered")
+    if registry_row["access_review_status"] != "verified" or not registry_row["enabled"]:
+        raise MarketWorkerError("provider adapter is not verified and enabled")
+    prefix = "BOOKMAKER_" + "".join(
+        char if char.isalnum() else "_" for char in provider_id.upper()
+    )
+    if env.get(prefix + "_ACCESS_APPROVED", "false").lower() != "true":
+        raise MarketWorkerError("server-side provider access approval is missing")
+    configured_hosts = {
+        host.strip().lower()
+        for host in env.get(prefix + "_ALLOWED_HOSTS", "").split(",")
+        if host.strip()
+    }
+    adapter_hosts = {host.lower() for host in config.allowed_hosts}
+    parsed = urlparse(base_url)
+    if not configured_hosts or configured_hosts != adapter_hosts:
+        raise MarketWorkerError("server-side host allowlist does not match the adapter")
+    if not parsed.hostname or parsed.hostname.lower() not in configured_hosts:
+        raise MarketWorkerError("registered provider host is not approved")
+
+
 def _validate_adapter(adapter: MarketProviderAdapter, base_url: str) -> None:
     config = adapter.config
     if not config.access_permitted:
@@ -116,6 +147,11 @@ def run_provider_collection(adapter: MarketProviderAdapter) -> dict[str, Any]:
         ).fetchone()
         if not profile or not profile["enabled"]:
             return {"status": "skipped", "reason": "selected bookmaker is not enabled"}
+        registry = conn.execute(
+            """SELECT adapter_version, mapping_version, access_review_status, enabled
+               FROM bookmaker_adapter_registry WHERE provider_id=?""",
+            (provider_id,),
+        ).fetchone()
         if provider_id == "betpawa_ug":
             return {
                 "status": "blocked",
@@ -123,6 +159,12 @@ def run_provider_collection(adapter: MarketProviderAdapter) -> dict[str, Any]:
             }
         if not adapter.config.access_permitted:
             return {"status": "blocked", "reason": "provider access has not been approved"}
+        try:
+            validate_registry_approval(
+                provider_id, profile["base_url"], adapter.config, registry
+            )
+        except MarketWorkerError as exc:
+            return {"status": "blocked", "reason": str(exc)}
         interval = max(15, min(int(settings["scan_interval_minutes"]), 360))
         now = datetime.now(timezone.utc)
         bucket = int(now.timestamp()) // (interval * 60)
