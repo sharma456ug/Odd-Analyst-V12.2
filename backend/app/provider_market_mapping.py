@@ -1,6 +1,7 @@
 """Exact, versioned provider-market mapping; deliberately no fuzzy matching."""
 from __future__ import annotations
 
+import math
 import re
 from typing import Any
 
@@ -73,7 +74,7 @@ def map_provider_market(
     if market is None:
         raise MarketMappingError("unsupported or unmapped market label")
 
-    market_key, line_kind = market
+    market_key, _line_kind = market
     selection_key = _SELECTIONS.get(selection_label)
     if selection_key is None:
         raise MarketMappingError("unsupported or unmapped selection label")
@@ -87,11 +88,13 @@ def map_provider_market(
             raise MarketMappingError("selection does not belong to totals")
         if line is None:
             raise MarketMappingError("total-goals market requires an explicit line")
+        if isinstance(line, bool):
+            raise MarketMappingError("total-goals line must be numeric")
         try:
             numeric_line = float(line)
         except (TypeError, ValueError) as exc:
             raise MarketMappingError("total-goals line must be numeric") from exc
-        if numeric_line < 0 or numeric_line > 30:
+        if not math.isfinite(numeric_line) or numeric_line < 0 or numeric_line > 30:
             raise MarketMappingError("total-goals line is outside supported bounds")
         line_value = f"{numeric_line:g}"
     else:
