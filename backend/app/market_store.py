@@ -136,6 +136,7 @@ def compare_latest_market_prices(conn: Any, *, limit: int = 100) -> dict[str, An
         })
         # Rows are newest-first; keep only the latest quote per bookmaker.
         group["prices"].setdefault(row["provider_id"], {
+            "event_id": row["event_id"],
             "decimal_odds": row["decimal_odds"],
             "selection_status": row["selection_status"],
             "observed_at_utc": row["observed_at_utc"],
