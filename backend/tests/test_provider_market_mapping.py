@@ -46,3 +46,9 @@ def test_double_chance_maps_explicit_selection():
 def test_rejects_line_on_non_total_market():
     with pytest.raises(MarketMappingError):
         map_provider_market("Full Time Result", "Home", line=2.5)
+
+
+@pytest.mark.parametrize("line", [True, float("nan"), float("inf"), -0.5, 31])
+def test_rejects_invalid_total_lines(line):
+    with pytest.raises(MarketMappingError):
+        map_provider_market("Over/Under", "Over", line=line)
