@@ -101,3 +101,25 @@ All charts must be backed by persisted records and real API responses. Do not di
 ## Current implementation status
 
 This document specifies the integration contract. It does not claim that BetPawa pages have been inspected, that automated access is permitted, that Playwright selectors are known, or that a live market scanner is working. Those items require a permitted site inspection and real extraction tests. Production deployment remains disabled.
+
+
+## Multi-bookmaker Settings (V12.4)
+
+The Settings layer is provider-neutral. It stores a selected provider profile independently of the prediction models. A profile contains a provider key, display label and HTTPS base URL. Switching the selected profile does not alter historical observations; each observation must retain its own provider ID so price comparisons remain bookmaker-specific.
+
+Authenticated API routes:
+- `GET /api/v1/bookmakers`: selected provider, registered profiles, scan interval and secret-presence flags (never secret values).
+- `PATCH /api/v1/bookmakers`: select a registered provider and set the bounded scan interval. Market collection cannot be enabled before adapter verification.
+- `POST /api/v1/bookmakers`: register a provider profile. Registration does not imply that an adapter exists or that the site permits automated collection.
+
+The settings panel is provided as `frontend/bookmaker-settings.js`. The host must supply its authenticated `apiFetch` function; the panel does not collect credentials or store API tokens.
+
+For BetPawa, the Settings reference lists:
+- `BETPAWA_USERNAME`: login identifier, if permitted authentication is needed.
+- `BETPAWA_PASSWORD`: account password.
+- `BETPAWA_BASE_URL`: `https://www.betpawa.ug`.
+- `PLAYWRIGHT_HEADLESS`: `true` for background browser operation.
+
+These values must be configured as encrypted server-side environment variables/secrets in the eventual worker host. The username and password are not ordinary application settings. For other providers, the reserved naming convention is `BOOKMAKER_<PROVIDER_KEY>_USERNAME`, `BOOKMAKER_<PROVIDER_KEY>_PASSWORD`, and `BOOKMAKER_<PROVIDER_KEY>_BASE_URL`, where the provider key is uppercased and non-alphanumeric characters become underscores. `PLAYWRIGHT_HEADLESS` is shared.
+
+Current limitation: profile switching and settings APIs are implemented, but no bookmaker adapter is implemented or verified. All profiles report `adapter_status=not_implemented`; `scanning_active=false`; `markets_enabled` defaults to false and cannot be switched on. Provider registration does not initiate network requests. CI has not yet reported a run for the latest commits, so code is not yet test-verified.
