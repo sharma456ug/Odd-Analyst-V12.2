@@ -18,6 +18,7 @@ def test_oddsrelay_preflight_uses_free_quote_and_never_prints_key(monkeypatch):
     client = FakeClient()
     result = diagnostics.quote_oddsrelay(client)
     assert result["authenticated"] is True
+    assert result["authorized"] is True
     assert result["quoted_cost"] == 0
     assert result["data_board_requested"] is False
     assert client.calls[0][1]["params"]["quote"] == "true"
@@ -26,7 +27,7 @@ def test_oddsrelay_preflight_uses_free_quote_and_never_prints_key(monkeypatch):
 def test_oddsrelay_preflight_skips_when_key_is_missing(monkeypatch):
     monkeypatch.delenv("ODDSRELAY_KEY", raising=False)
     result = diagnostics.quote_oddsrelay(FakeClient())
-    assert result == {"configured": False, "authenticated": False, "quote_checked": False}
+    assert result == {"configured": False, "authenticated": False, "authorized": False, "quote_checked": False}
 
 def test_football_data_preflight_reports_missing_token(monkeypatch):
     monkeypatch.delenv("FOOTBALL_DATA_TOKEN", raising=False)
