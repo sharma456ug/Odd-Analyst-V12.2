@@ -135,6 +135,8 @@ def install_browser_session_auth(app: FastAPI, *, api_token_provider: Callable[[
         token = _make_session(secret)
         response.set_cookie(COOKIE_NAME, token, max_age=SESSION_TTL_SECONDS, httponly=True,
                             secure=secure_cookie, samesite="lax", path="/")
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
         return {"authenticated": True, "csrf_token": _csrf_for(token, secret), "expires_in": SESSION_TTL_SECONDS}
 
     @router.get("/auth/csrf")
