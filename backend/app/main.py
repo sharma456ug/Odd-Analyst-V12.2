@@ -116,6 +116,20 @@ def init_db() -> None:
                 detail TEXT
             )""",
             "CREATE INDEX IF NOT EXISTS idx_job_ledger_created ON job_ledger(created_at)",
+            """CREATE TABLE IF NOT EXISTS fixtures (
+                match_id INTEGER PRIMARY KEY,
+                competition_code TEXT,
+                utc_date TEXT NOT NULL,
+                status TEXT NOT NULL,
+                home_team TEXT NOT NULL,
+                away_team TEXT NOT NULL,
+                home_score INTEGER,
+                away_score INTEGER,
+                source_updated_at TEXT,
+                fetched_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )""",
+            "CREATE INDEX IF NOT EXISTS idx_fixtures_date ON fixtures(utc_date)",
+            "CREATE INDEX IF NOT EXISTS idx_fixtures_status ON fixtures(status)",
         ]
         for statement in statements:
             conn.execute(statement)
