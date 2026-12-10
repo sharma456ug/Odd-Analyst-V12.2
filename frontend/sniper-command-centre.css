@@ -1,0 +1,23 @@
+.sniper-command-centre{display:grid;gap:1.25rem;color:var(--sniper-text,#e8edf5);font:inherit}
+.sniper-cc-header{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+.sniper-cc-header h1{margin:.2rem 0;font-size:clamp(1.5rem,3vw,2.2rem)}
+.sniper-cc-header p,.sniper-module p{opacity:.78}
+.sniper-cc-header button,.sniper-command-centre button{border:1px solid #64748b;border-radius:.65rem;padding:.65rem .9rem;background:#172033;color:inherit;cursor:pointer}
+.sniper-command-centre button:disabled{opacity:.55;cursor:wait}
+.sniper-command-centre .eyebrow{font-size:.72rem;letter-spacing:.16em;font-weight:700;color:#38bdf8}
+.sniper-health-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:.75rem}
+.sniper-health-grid article,.sniper-readiness,.sniper-module{border:1px solid #64748b44;border-radius:1rem;padding:1rem;background:var(--sniper-panel,rgba(15,23,42,.7));min-width:0}
+.sniper-health-grid article{display:grid;gap:.35rem}
+.sniper-health-grid article span,.sniper-health-grid article small{opacity:.7}
+.sniper-health-grid article strong{font-size:1.35rem;font-variant-numeric:tabular-nums}
+.sniper-readiness{display:flex;justify-content:space-between;gap:.75rem;flex-wrap:wrap;font-size:.9rem}
+.sniper-module h2{margin-top:0}
+.sniper-module label{display:block;margin:.5rem 0}
+.sniper-module select{max-width:100%;padding:.65rem;border-radius:.5rem}
+#sniper-fixture-analysis{margin-top:1rem}
+.sniper-analysis-heading,.sniper-probabilities{display:flex;gap:1rem;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.sniper-probabilities span,.sniper-provider-alignment article{padding:.75rem;border:1px solid #64748b44;border-radius:.7rem}
+.sniper-provider-alignment{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.7rem}
+.sniper-provider-alignment article{display:grid;gap:.4rem}
+.sniper-analysis-note{font-size:.85rem;opacity:.7}
+@media(max-width:600px){.sniper-readiness{display:grid}.sniper-health-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
