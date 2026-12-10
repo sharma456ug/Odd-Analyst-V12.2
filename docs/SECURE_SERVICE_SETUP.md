@@ -59,7 +59,7 @@ Do not add API secrets to GitHub Actions variables. Use secrets. Do not add secr
 
 ## 5. Secure Command Centre host
 
-The current browser helper is not itself an authentication server. Before mounting the Command Centre, deploy a same-origin backend-for-frontend (BFF) or session service that:
+The backend now includes a single-user browser session bridge in `backend/app/browser_auth.py`. It issues a short-lived HttpOnly session cookie, derives CSRF tokens, validates same-origin requests, and translates valid browser sessions into the API bearer credential server-side. The frontend helper now includes a CSRF token provider. This code is implemented but has not yet been executed by CI or deployed. Before mounting the Command Centre, configure and deploy it behind a same-origin HTTPS host that:
 - authenticates the user through a proper identity/session mechanism;
 - sets a Secure, HttpOnly, SameSite cookie;
 - validates CSRF tokens on all state-changing requests;
@@ -69,7 +69,15 @@ The current browser helper is not itself an authentication server. Before mounti
 - redacts credentials and session tokens from logs;
 - serves the UI and API under the same HTTPS origin, or uses an equivalently secure reverse-proxy arrangement.
 
-GitHub Pages cannot host this BFF. Do not enable browser bearer-token storage or place `SNIPER_API_TOKEN` in localStorage/sessionStorage. The current frontend helper must remain unconnected until the host session/CSRF implementation is deployed and security-tested.
+To configure the browser session bridge:
+1. Run `python scripts/create_web_password_hash.py` from the `backend/` directory on a trusted computer. Copy only the generated hash into the host secret manager as `SNIPER_WEB_PASSWORD_HASH`.
+2. Generate a separate random secret of at least 32 bytes and store it as `SNIPER_SESSION_SECRET`.
+3. Set `SNIPER_WEB_ORIGIN` to the exact HTTPS origin that serves the UI and API.
+4. Keep `SNIPER_API_TOKEN` server-side. Set `APP_ENV=production` so the session cookie is Secure.
+5. Apply edge-level login rate limiting and request logging redaction. The built-in five-failure throttle is per application process and is only an additional safeguard.
+6. Test login, cookie flags, CSRF rejection, logout, expiry, cross-origin rejection and API token non-disclosure before enabling the UI.
+
+GitHub Pages cannot host this BFF or share a same-origin session with a separate API host. Do not enable browser bearer-token storage or place `SNIPER_API_TOKEN` in localStorage/sessionStorage. The Command Centre remains unmounted until the UI is served by the same HTTPS origin (or a reviewed reverse proxy) and the bridge has passing tests.
 
 ## 6. Live-test gate
 
