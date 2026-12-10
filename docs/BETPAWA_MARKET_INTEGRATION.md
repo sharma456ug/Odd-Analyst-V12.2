@@ -4,30 +4,28 @@
 
 Add a read-only bookmaker market observation layer to Sniper Engine. This is a data-ingestion component, not a wagering bot. It does not place bets, create slips, submit stake values, or interact with cashier/deposit/withdrawal flows.
 
-## Credential placement
+## Provider access and credentials
 
-Never put bookmaker credentials in `index.html`, frontend JavaScript, source files, commits, logs, screenshots, issue comments, or chat.
+BetPawa Uganda is not an approved automated source for this project under its currently published terms. Do not configure or store `BETPAWA_USERNAME`, `BETPAWA_PASSWORD`, cookies, PINs, OTPs, or browser session state for an automated collector.
 
-When an authorized and terms-compliant browser integration is ready, configure these as server-side secrets:
+The current official terms prohibit automated scripts and bots (clause 6.4.2), limit website use to personal purposes (clause 6.4.14), and prohibit using website content to develop, train, fine-tune, or validate AI systems and similar technologies (clause 13.2). The terms also state a minimum account age of 25 (clause 4.1.1).
 
-- `BETPAWA_USERNAME`: account login identifier, only if authenticated access is permitted and necessary.
-- `BETPAWA_PASSWORD`: account password, only if authenticated access is permitted and necessary.
-- `BETPAWA_BASE_URL`: `https://www.betpawa.ug`.
-- `PLAYWRIGHT_HEADLESS`: `true` for a background browser.
-- `BETPAWA_MARKETS_ENABLED`: `false` by default; enable only after access/terms review and adapter verification.
+Official source: https://www.betpawa.ug/terms
 
-Do not ask the user to paste credentials into ChatGPT. Use GitHub Actions secrets for a scheduled worker and Vercel server-side environment variables only if the browser worker is actually hosted there. Prefer public, unauthenticated fixture/market pages if the site permits them.
+BetPawa remains visible as a provider profile for reference and manual selection tracking, but its automated adapter status must remain `blocked_by_published_terms`. This restriction can change only after explicit written permission from BetPawa that covers the exact automated access and intended data use, followed by a fresh legal/technical review.
 
-## Browser safety boundary
+For other bookmakers, create a provider-specific adapter only after confirming a licence or written permission that expressly allows automated collection, storage, odds history, analytics, and model evaluation. Store any required credentials only as encrypted server-side secrets. Never put credentials in browser code, source files, commits, logs, screenshots, issue comments, or chat. Do not ask the user to paste credentials into ChatGPT.
 
-- Read-only navigation and extraction only.
-- No betslip, stake, submit, cashout, deposit, withdrawal, or account-changing interactions.
+## Browser and collection safety boundary
+
+- Do not use Playwright, Selenium, hidden endpoints, scripted login, or browser automation against BetPawa under the current terms.
+- For an approved alternative provider, use only its documented and contractually permitted interface.
+- Read-only market collection only; no betslip, stake, submit, cashout, deposit, withdrawal, or account-changing interactions.
 - Do not evade CAPTCHA, MFA, bot detection, rate limits, access controls, geo-controls, or paywalls.
 - Stop on login challenges, access-denied pages, unexpected consent walls, or site errors.
-- Respect BetPawa's applicable terms and technical access restrictions. If automated extraction is not permitted, do not run the browser collector; use an authorized data source or manual import instead.
-- One browser session at a time; bounded navigation, explicit timeouts, conservative polling, and no tight retry loops.
-- Never persist passwords, cookies, storage-state files, or authorization headers in the repository or database. If authenticated sessions are approved, store browser state only in encrypted ephemeral storage and rotate/revoke it when finished.
-- Redact credentials and personal account information from logs.
+- Use one bounded worker, explicit timeouts, conservative polling, request budgets, and bounded retries.
+- Never persist passwords, cookies, storage-state files, or authorization headers in the repository or database. Redact credentials and personal account information from logs.
+- If automated extraction is not permitted, use a licensed alternative provider or a lawful manual import workflow. Manual data must retain provenance and must not be treated as a live feed.
 
 ## Normalized ingestion contract
 
