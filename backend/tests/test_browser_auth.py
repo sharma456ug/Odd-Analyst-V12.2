@@ -65,3 +65,12 @@ def test_logout_expires_cookie(browser_client):
     login = browser_client.post("/auth/login", headers={"Origin": "http://testserver"}, json={"password": "a-very-long-test-password"})
     response = browser_client.post("/auth/logout", headers={"Origin": "http://testserver", "X-CSRF-Token": login.json()["csrf_token"]})
     assert response.status_code == 200 and response.json()["authenticated"] is False
+
+
+def test_login_rejects_host_mismatch(browser_client):
+    response = browser_client.post(
+        "/auth/login",
+        headers={"Origin": "http://testserver", "Host": "attacker.example"},
+        json={"password": "a-very-long-test-password"},
+    )
+    assert response.status_code == 403
