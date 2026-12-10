@@ -123,3 +123,23 @@ For BetPawa, the Settings reference lists:
 These values must be configured as encrypted server-side environment variables/secrets in the eventual worker host. The username and password are not ordinary application settings. For other providers, the reserved naming convention is `BOOKMAKER_<PROVIDER_KEY>_USERNAME`, `BOOKMAKER_<PROVIDER_KEY>_PASSWORD`, and `BOOKMAKER_<PROVIDER_KEY>_BASE_URL`, where the provider key is uppercased and non-alphanumeric characters become underscores. `PLAYWRIGHT_HEADLESS` is shared.
 
 Current limitation: profile switching and settings APIs are implemented, but no bookmaker adapter is implemented or verified. All profiles report `adapter_status=not_implemented`; `scanning_active=false`; `markets_enabled` defaults to false and cannot be switched on. Provider registration does not initiate network requests. CI has not yet reported a run for the latest commits, so code is not yet test-verified.
+
+
+## Market snapshot persistence and comparison APIs
+
+V12.4 now includes a provider-tagged, append-only market snapshot table. Each record retains provider ID, provider event ID, canonical event identity, competition, kickoff, teams, canonical market/selection keys, decimal odds, selection status, observation timestamp and source URL.
+
+- `POST /api/v1/markets/observations`: authenticated ingestion endpoint; accepts one provider and 1–250 normalized observations per request. The provider must already be registered and enabled. All observations are normalized before the batch is written.
+- `GET /api/v1/markets/compare?limit=100`: compares the newest quote per provider for matching canonical event/market/selection keys. Suspended, closed and settled selections are not used to calculate the best active price.
+- `GET /api/v1/markets/history?provider_id=...&event_id=...&market_key=...&selection_key=...&limit=100`: returns chronological quote history for one provider-specific selection, bounded to 500 rows.
+
+Storage is capped by `SNIPER_MAX_MARKET_SNAPSHOTS` (default 100,000; hard maximum 100,000). Oldest rows are pruned when the cap is exceeded. Ingestion is idempotent on provider, provider event ID, canonical market key, selection key and observation timestamp. Repeated observations do not create duplicate rows.
+
+Cross-bookmaker event matching currently requires exact normalized competition, kickoff, home/away team names and canonical market/selection keys. Provider adapters must map aliases into those canonical values. No fuzzy matching is performed, so ambiguous fixtures are not silently merged. Market prices are stored as decimal odds; the ingest layer does not infer model probabilities.
+
+Dashboard modules:
+- `frontend/market-intelligence.js` renders provider price comparisons and per-provider movement charts using the authenticated API host supplied by the application.
+- `frontend/market-intelligence.css` provides responsive panel styling.
+- `frontend/bookmaker-settings.js` remains the provider/secret-status settings panel.
+
+These are standalone frontend modules and have not yet been mounted into the original 216 KB `index.html`. No live bookmaker data has been collected. The comparison panel will remain empty until an authorized provider adapter sends real observations.
