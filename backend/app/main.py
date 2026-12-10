@@ -19,21 +19,6 @@ MAX_DB_MB = max(32, min(int(os.getenv("SNIPER_MAX_DB_MB", "256")), 2048))
 TURSO_DATABASE_URL = os.getenv("TURSO_DATABASE_URL", "")
 TURSO_AUTH_TOKEN = os.getenv("TURSO_AUTH_TOKEN", "")
 
-@asynccontextmanager
-async def lifespan(_: FastAPI):
-    init_db()
-    yield
-
-
-app = FastAPI(
-    lifespan=lifespan,
-    title="Sniper Engine API",
-    version=APP_VERSION,
-    description="Private control-plane API. Collection and analysis are separated from real-money execution.",
-    docs_url="/docs" if APP_ENV != "production" else None,
-    redoc_url=None,
-)
-
 
 class CursorAdapter:
     def __init__(self, cursor: Any):
@@ -135,3 +120,150 @@ def init_db() -> None:
             "DELETE FROM job_ledger WHERE id NOT IN "
             "(SELECT id FROM job_ledger ORDER BY id DESC LIMIT 5000)"
         )
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    init_db()
+    yield
+
+
+app = FastAPI(
+    lifespan=lifespan,
+    title="Sniper Engine API",
+    version=APP_VERSION,
+    description="Private control-plane API. Collection and analysis are separated from real-money execution.",
+    docs_url="/docs" if APP_ENV != "production" else None,
+    redoc_url=None,
+)
+
+
+def require_auth(authorization: str | None = Header(default=None)) -> None:
+    if not API_TOKEN:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="API authentication is not configured; set SNIPER_API_TOKEN.",
+        )
+    expected = f"Bearer {API_TOKEN}"
+    if not authorization or not hmac.compare_digest(authorization, expected):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
+
+
+class SettingsPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    autopilot_enabled: bool | None = None
+    collection_interval_minutes: int | None = Field(default=None, ge=15, le=360)
+    max_daily_matches: int | None = Field(default=None, ge=1, le=500)
+
+
+class JobRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    idempotency_key: str = Field(min_length=8, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
+    job_type: str = Field(pattern=r"^(collect_fixtures|collect_odds|grade_results|compact_learning)$")
+
+
+@app.get("/health")
+def health() -> dict[str, str]:
+    return {"status": "ok", "version": APP_VERSION}
+
+
+@app.get("/api/v1/status", dependencies=[Depends(require_auth)])
+def system_status() -> dict[str, Any]:
+    with db() as conn:
+        settings = conn.execute("SELECT * FROM system_settings WHERE id=1").fetchone()
+        count = conn.execute("SELECT COUNT(*) AS n FROM job_ledger").fetchone()["n"]
+    db_bytes = None if TURSO_DATABASE_URL else (DB_PATH.stat().st_size if DB_PATH.exists() else 0)
+    return {
+        "version": APP_VERSION,
+        "database": {
+            "engine": "turso" if TURSO_DATABASE_URL else "sqlite",
+            "status": "ok",
+            "bytes": db_bytes,
+            "max_bytes": None if TURSO_DATABASE_URL else MAX_DB_MB * 1024 * 1024,
+        },
+        "jobs_retained": count,
+        "autopilot": {
+            "configured": bool(settings["autopilot_enabled"]),
+            "worker_enabled": WORKER_ENABLED,
+            "active": bool(settings["autopilot_enabled"]) and WORKER_ENABLED,
+        },
+        "execution": {"real_money_betting": "disabled"},
+    }
+
+
+@app.get("/api/v1/settings", dependencies=[Depends(require_auth)])
+def get_settings() -> dict[str, Any]:
+    with db() as conn:
+        row = conn.execute("SELECT * FROM system_settings WHERE id=1").fetchone()
+    return {
+        "autopilot_enabled": bool(row["autopilot_enabled"]),
+        "collection_interval_minutes": row["collection_interval_minutes"],
+        "max_daily_matches": row["max_daily_matches"],
+        "updated_at": row["updated_at"],
+        "worker_enabled": WORKER_ENABLED,
+    }
+
+
+@app.patch("/api/v1/settings", dependencies=[Depends(require_auth)])
+def patch_settings(payload: SettingsPatch) -> dict[str, Any]:
+    values = payload.model_dump(exclude_unset=True)
+    if not values:
+        raise HTTPException(status_code=400, detail="No settings supplied")
+    if values.get("autopilot_enabled") is True and not WORKER_ENABLED:
+        raise HTTPException(
+            status_code=409,
+            detail="Autopilot cannot be enabled: no verified worker is deployed.",
+        )
+    assignments = []
+    params: list[Any] = []
+    for key, value in values.items():
+        assignments.append(f"{key}=?")
+        params.append(int(value) if isinstance(value, bool) else value)
+    assignments.append("updated_at=CURRENT_TIMESTAMP")
+    with db() as conn:
+        conn.execute(
+            f"UPDATE system_settings SET {', '.join(assignments)} WHERE id=1", params
+        )
+    return get_settings()
+
+
+@app.post("/api/v1/jobs", status_code=202, dependencies=[Depends(require_auth)])
+def register_job(payload: JobRequest) -> dict[str, Any]:
+    with db() as conn:
+        conn.execute(
+            """INSERT OR IGNORE INTO job_ledger
+               (idempotency_key, job_type, state, detail)
+               VALUES (?, ?, 'queued', 'Accepted into ledger; awaiting worker')""",
+            (payload.idempotency_key, payload.job_type),
+        )
+        row = conn.execute(
+            "SELECT id, idempotency_key, job_type, state, created_at "
+            "FROM job_ledger WHERE idempotency_key=?",
+            (payload.idempotency_key,),
+        ).fetchone()
+    return row
+
+
+@app.get("/api/v1/jobs", dependencies=[Depends(require_auth)])
+def list_jobs(limit: int = 50) -> dict[str, Any]:
+    limit = max(1, min(limit, 100))
+    with db() as conn:
+        rows = conn.execute(
+            "SELECT id, idempotency_key, job_type, state, created_at, updated_at "
+            "FROM job_ledger ORDER BY id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+    return {"items": rows}
+
+
+@app.get("/api/v1/readiness", dependencies=[Depends(require_auth)])
+def readiness() -> dict[str, Any]:
+    return {
+        "api": "ready",
+        "database": "ready",
+        "worker": "not_deployed" if not WORKER_ENABLED else "configured_not_end_to_end_verified",
+        "external_data_sources": "not_configured",
+        "bookmaker_browser": "not_configured",
+        "real_money_execution": "disabled",
+        "production_ready": False,
+    }
