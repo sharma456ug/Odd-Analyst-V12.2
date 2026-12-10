@@ -901,10 +901,12 @@ def readiness() -> dict[str, Any]:
         "expected_goals_features": "historical_sample_required",
         "prediction_grading": "implemented_waiting_for_predictions_and_results",
         "calibration": "not_established",
-        "frontend_integration": "not_implemented",
+        "frontend_integration": "composition_implemented_secure_auth_bridge_pending",
         "bookmaker_browser": "not_configured",
         "market_snapshot_store": "implemented_bounded_idempotent",
         "market_comparison_api": "implemented_awaiting_live_provider_data",
+        "model_market_alignment": "implemented_waiting_for_fresh_complete_market_data",
+        "command_centre_composition": "implemented_not_mounted_auth_bridge_pending",
         "real_money_execution": "disabled",
         "production_ready": False,
     }
