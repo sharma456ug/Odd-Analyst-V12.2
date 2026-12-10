@@ -21,6 +21,7 @@ from app.market_store import ensure_market_schema, persist_market_observations, 
 from app.market_alignment import align_model_with_market
 from app.legacy_adapter import build_legacy_candidate
 from app.browser_auth import install_browser_session_auth
+from app.static_host import install_static_host
 
 APP_VERSION = "12.4.0"
 DB_PATH = Path(os.getenv("SNIPER_DB_PATH", "./data/sniper.sqlite3"))
@@ -232,6 +233,7 @@ app = FastAPI(
 )
 
 
+install_static_host(app)
 install_browser_session_auth(app, api_token_provider=lambda: API_TOKEN)
 
 
