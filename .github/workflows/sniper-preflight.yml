@@ -2,6 +2,15 @@ name: Sniper external service preflight
 
 on:
   workflow_dispatch:
+    inputs:
+      start_oddsrelay_trial:
+        description: "Send a free OddsRelay quote request? This starts the 14-day trial on first request."
+        required: true
+        default: "no"
+        type: choice
+        options:
+          - "no"
+          - "yes"
 
 permissions:
   contents: read
@@ -24,6 +33,7 @@ jobs:
       FOOTBALL_DATA_TOKEN: ${{ secrets.FOOTBALL_DATA_TOKEN }}
       ODDSRELAY_KEY: ${{ secrets.ODDSRELAY_KEY }}
       ODDSRELAY_REGION: ug
+      ODDSRELAY_PREFLIGHT_APPROVED: ${{ inputs.start_oddsrelay_trial == 'yes' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -34,5 +44,5 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
       - run: pip install -r requirements.txt
-      - name: Validate configured services without collecting odds
+      - name: Validate configured services
         run: python -m app.setup_diagnostics
