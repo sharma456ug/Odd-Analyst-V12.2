@@ -421,6 +421,16 @@ def get_bookmaker_settings() -> dict[str, Any]:
             "access_review_status": profile["access_review_status"],
             "adapter_enabled": bool(profile["adapter_enabled"]) if profile["adapter_enabled"] is not None else False,
             "reviewed_at": profile["reviewed_at"],
+            "server_access_approved": (
+                os.getenv(
+                    "BOOKMAKER_" + re.sub(r"[^A-Z0-9]", "_", provider_id.upper())
+                    + "_ACCESS_APPROVED", "false"
+                ).lower() == "true"
+            ),
+            "host_allowlist_configured": bool(os.getenv(
+                "BOOKMAKER_" + re.sub(r"[^A-Z0-9]", "_", provider_id.upper())
+                + "_ALLOWED_HOSTS"
+            )),
             "access_status": (
                 "automated_access_prohibited" if provider_id == "betpawa_ug"
                 else profile["access_review_status"] or "not_reviewed"
