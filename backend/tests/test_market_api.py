@@ -213,10 +213,13 @@ def test_legacy_candidate_endpoint_is_preview_only_and_requires_all_four_fresh_m
     match_id = 990099
     event_id = "legacy-preview-990099"
     previous_provider = None
+    previous_profile_enabled = None
     try:
         with db() as conn:
             previous = conn.execute("SELECT active_provider_id FROM bookmaker_settings WHERE id=1").fetchone()
             previous_provider = previous["active_provider_id"] if previous else None
+            profile = conn.execute("SELECT enabled FROM bookmaker_profiles WHERE provider_id='betpawa_ug'").fetchone()
+            previous_profile_enabled = profile["enabled"] if profile else None
             conn.execute("UPDATE bookmaker_settings SET active_provider_id='betpawa_ug', markets_enabled=0 WHERE id=1")
             conn.execute("UPDATE bookmaker_profiles SET enabled=1 WHERE provider_id='betpawa_ug'")
             conn.execute(
@@ -272,3 +275,5 @@ def test_legacy_candidate_endpoint_is_preview_only_and_requires_all_four_fresh_m
             conn.execute("DELETE FROM market_snapshots WHERE event_id=?", (event_id,))
             if previous_provider:
                 conn.execute("UPDATE bookmaker_settings SET active_provider_id=? WHERE id=1", (previous_provider,))
+            if previous_profile_enabled is not None:
+                conn.execute("UPDATE bookmaker_profiles SET enabled=? WHERE provider_id='betpawa_ug'", (previous_profile_enabled,))
