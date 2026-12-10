@@ -42,6 +42,10 @@ def test_bookmaker_settings_are_switchable_without_enabling_or_overwriting_colle
         assert initial.status_code == 200
         assert initial.json()["active_provider_id"] == "betpawa_ug"
         assert initial.json()["scanning_active"] is False
+        betpawa = next(p for p in initial.json()["providers"] if p["provider_id"] == "betpawa_ug")
+        assert betpawa["adapter_status"] == "blocked_by_published_terms"
+        assert betpawa["access_status"] == "automated_access_prohibited"
+        assert betpawa["secrets"] == {}
 
         registered = client.post(
             "/api/v1/bookmakers",
