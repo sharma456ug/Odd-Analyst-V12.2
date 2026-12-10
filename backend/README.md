@@ -4,7 +4,8 @@ This is an additive backend for the existing V12.2 browser interface. The origin
 
 ## Implemented foundation
 
-- FastAPI control-plane with bearer-token authentication.
+- FastAPI control-plane with bearer-token authentication and a same-origin browser session bridge (HttpOnly cookie, HMAC-signed 30-minute session, PBKDF2 password verification, CSRF protection, and server-side bearer injection).
+- Same-origin static host that serves the preserved root `index.html`, existing frontend modules, and injects the password-gated V12.4 Command Centre without rewriting the legacy UI.
 - Local SQLite for development and Turso remote SQL over HTTPS for stateless hosting.
 - Bounded fixture table (25,000 rows by default) and prediction table (25,000 rows by default), indexed date/status queries and an idempotent job ledger.
 - Central settings API, fixture list and dashboard summary endpoints.
@@ -28,7 +29,7 @@ export APP_ENV=development
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Health: `GET /health`. Private API endpoints require `Authorization: Bearer <SNIPER_API_TOKEN>`.
+Health: `GET /health`. Server-to-server API clients require `Authorization: Bearer <SNIPER_API_TOKEN>`. The browser login endpoints are `POST /auth/login`, `GET /auth/csrf`, and `POST /auth/logout`; browser requests use the HttpOnly session cookie and CSRF header. Configure `SNIPER_WEB_PASSWORD_HASH`, `SNIPER_SESSION_SECRET` (32+ random bytes), and the exact `SNIPER_WEB_ORIGIN` in the host secret manager. Generate the password hash with `python scripts/create_web_password_hash.py` from `backend/`. Never expose the API token to browser code.
 
 ## Test database isolation
 
@@ -66,6 +67,12 @@ The workflow is on the development branch. GitHub scheduled workflows run from t
 - `.github/workflows/sniper-history-backfill.yml` — manual-only GitHub Actions workflow; each run processes at most five seven-day windows and resumes from the stored cursor. Requires the three repository secrets.
 - `GET /api/v1/backfill/status` — authenticated progress, cursor, retained completed-results count and failed-window count.
 - `GET /api/v1/readiness` — reports missing components; production_ready remains false.
+
+## Same-origin UI hosting
+
+The FastAPI app serves the preserved repository-root `index.html` at `/`, mounts the existing `frontend/` modules at `/frontend/`, and injects the password-gated Command Centre entrypoint. This requires the host build to include the repository root; the Render blueprint therefore runs from the repository root and starts Uvicorn from `backend/`. GitHub Pages continues to serve the unchanged legacy static page and cannot use the backend session cookie across origins.
+
+The browser session bridge has not yet been deployed or verified. Apply edge-level login rate limiting because the built-in throttle is per process. A stateless session cookie expires after 30 minutes; rotate `SNIPER_SESSION_SECRET` to invalidate all outstanding sessions.
 
 ## Vercel repository access
 
