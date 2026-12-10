@@ -130,7 +130,11 @@ export function mountBookmakerSettings({ root, apiFetch }) {
       render(); setStatus("Settings saved. Market scanning remains OFF until adapter verification.");
     } catch (error) {
       render(); setStatus(error.message, true);
-    } finally { busy = false; }
+    } finally {
+      busy = false;
+      root.querySelector("#bk-save")?.removeAttribute("disabled");
+      root.querySelector("#bk-register")?.removeAttribute("disabled");
+    }
   };
 
   const register = async () => {
@@ -146,7 +150,11 @@ export function mountBookmakerSettings({ root, apiFetch }) {
       });
       render(); setStatus("Provider profile registered. Adapter is not implemented; no scan started.");
     } catch (error) { setStatus(error.message, true); }
-    finally { busy = false; }
+    finally {
+      busy = false;
+      root.querySelector("#bk-save")?.removeAttribute("disabled");
+      root.querySelector("#bk-register")?.removeAttribute("disabled");
+    }
   };
 
   refresh().catch((error) => {
