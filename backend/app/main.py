@@ -177,7 +177,7 @@ class SettingsPatch(BaseModel):
 class JobRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     idempotency_key: str = Field(min_length=8, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
-    job_type: str = Field(pattern=r"^(collect_fixtures|collect_odds|grade_results|compact_learning)$")
+    job_type: str = Field(pattern=r"^(collect_fixtures)$")
 
 
 @app.get("/health")
