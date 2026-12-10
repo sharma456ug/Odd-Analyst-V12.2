@@ -203,6 +203,14 @@ def init_db() -> None:
         ]
         for statement in statements:
             conn.execute(statement)
+        # Additive migration for bounded worker retries; safe for existing ledgers.
+        job_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(job_ledger)").fetchall()
+        }
+        if "attempts" not in job_columns:
+            conn.execute(
+                "ALTER TABLE job_ledger ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0"
+            )
         ensure_market_schema(conn)
         conn.execute("INSERT OR IGNORE INTO system_settings (id) VALUES (1)")
         conn.execute("INSERT OR IGNORE INTO bookmaker_settings (id) VALUES (1)")
