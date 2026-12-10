@@ -40,10 +40,14 @@ def ensure_market_schema(conn: Any) -> None:
             observed_at_utc TEXT NOT NULL,
             source_url TEXT NOT NULL,
             source_event_updated_at TEXT,
+            mapping_version TEXT,
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             UNIQUE(provider_id, event_id, market_key, selection_key, observed_at_utc)
         )"""
     )
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(market_snapshots)").fetchall()}
+    if "mapping_version" not in columns:
+        conn.execute("ALTER TABLE market_snapshots ADD COLUMN mapping_version TEXT")
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_market_compare "
         "ON market_snapshots(event_key, market_key, selection_key, observed_at_utc)"
@@ -78,8 +82,8 @@ def persist_market_observations(
                 provider_id, event_key, event_id, competition, kickoff_utc,
                 home_team, away_team, event_status, market_key, market_name,
                 selection_key, selection_name, decimal_odds, selection_status,
-                observed_at_utc, source_url, source_event_updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                observed_at_utc, source_url, source_event_updated_at, mapping_version
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 item["provider"], _event_key(item), item["event_id"],
                 item["competition"], item["kickoff_utc"], item["home_team"],
@@ -87,6 +91,7 @@ def persist_market_observations(
                 item["market_name"], item["selection_key"], item["selection_name"],
                 item["decimal_odds"], item["selection_status"], item["observed_at_utc"],
                 item["source_url"], item.get("source_event_updated_at"),
+                item.get("mapping_version"),
             ),
         )
         if not existing:
@@ -116,7 +121,7 @@ def compare_latest_market_prices(conn: Any, *, limit: int = 100) -> dict[str, An
         """SELECT provider_id, event_key, event_id, competition, kickoff_utc,
                   home_team, away_team, market_key, market_name, selection_key,
                   selection_name, decimal_odds, selection_status, observed_at_utc,
-                  source_url
+                  source_url, mapping_version
            FROM market_snapshots
            ORDER BY observed_at_utc DESC, id DESC LIMIT 5000"""
     ).fetchall()
@@ -141,6 +146,7 @@ def compare_latest_market_prices(conn: Any, *, limit: int = 100) -> dict[str, An
             "selection_status": row["selection_status"],
             "observed_at_utc": row["observed_at_utc"],
             "source_url": row["source_url"],
+            "mapping_version": row["mapping_version"],
         })
 
     results = []
