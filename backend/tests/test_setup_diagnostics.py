@@ -15,6 +15,7 @@ class FakeClient:
 def test_oddsrelay_preflight_uses_free_quote_and_never_prints_key(monkeypatch):
     monkeypatch.setenv("ODDSRELAY_KEY", "secret-test-key")
     monkeypatch.setenv("ODDSRELAY_REGION", "ug")
+    monkeypatch.setenv("ODDSRELAY_PREFLIGHT_APPROVED", "true")
     client = FakeClient()
     result = diagnostics.quote_oddsrelay(client)
     assert result["authenticated"] is True
@@ -33,3 +34,14 @@ def test_football_data_preflight_reports_missing_token(monkeypatch):
     monkeypatch.delenv("FOOTBALL_DATA_TOKEN", raising=False)
     result = diagnostics.check_football_data(FakeClient())
     assert result == {"configured": False, "authenticated": False}
+
+
+def test_oddsrelay_trial_quote_requires_explicit_opt_in(monkeypatch):
+    monkeypatch.setenv("ODDSRELAY_KEY", "secret-test-key")
+    monkeypatch.delenv("ODDSRELAY_PREFLIGHT_APPROVED", raising=False)
+    client = FakeClient()
+    result = diagnostics.quote_oddsrelay(client)
+    assert result["configured"] is True
+    assert result["quote_checked"] is False
+    assert result["reason"] == "explicit_approval_required_trial_starts"
+    assert client.calls == []
