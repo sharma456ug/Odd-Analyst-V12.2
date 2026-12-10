@@ -274,6 +274,67 @@ def list_jobs(limit: int = 50) -> dict[str, Any]:
     return {"items": rows}
 
 
+@app.get("/api/v1/fixtures", dependencies=[Depends(require_auth)])
+def list_fixtures(
+    date_from: str | None = None,
+    date_to: str | None = None,
+    match_status: str | None = None,
+    limit: int = 100,
+) -> dict[str, Any]:
+    from datetime import date
+
+    clauses = []
+    params: list[Any] = []
+    for value, operator, field in (
+        (date_from, ">=", "utc_date"),
+        (date_to, "<=", "utc_date"),
+    ):
+        if value:
+            try:
+                date.fromisoformat(value)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail="Dates must use YYYY-MM-DD") from exc
+            clauses.append(f"{field} {operator} ?")
+            params.append(value + ("T23:59:59Z" if operator == "<=" else "T00:00:00Z"))
+    if match_status:
+        if len(match_status) > 32:
+            raise HTTPException(status_code=400, detail="Invalid match status")
+        clauses.append("status = ?")
+        params.append(match_status.upper())
+    limit = max(1, min(limit, 250))
+    where = " WHERE " + " AND ".join(clauses) if clauses else ""
+    with db() as conn:
+        rows = conn.execute(
+            "SELECT match_id, competition_code, utc_date, status, home_team, away_team, "
+            "home_score, away_score, source_updated_at, fetched_at "
+            "FROM fixtures" + where + " ORDER BY utc_date ASC LIMIT ?",
+            tuple(params + [limit]),
+        ).fetchall()
+    return {"source": "football-data.org", "count": len(rows), "items": rows}
+
+
+@app.get("/api/v1/summary", dependencies=[Depends(require_auth)])
+def data_summary() -> dict[str, Any]:
+    with db() as conn:
+        total = conn.execute("SELECT COUNT(*) AS n FROM fixtures").fetchone()["n"]
+        upcoming = conn.execute(
+            "SELECT COUNT(*) AS n FROM fixtures WHERE status IN ('SCHEDULED','TIMED')"
+        ).fetchone()["n"]
+        completed = conn.execute(
+            "SELECT COUNT(*) AS n FROM fixtures WHERE status='FINISHED'"
+        ).fetchone()["n"]
+        last_sync = conn.execute(
+            "SELECT MAX(fetched_at) AS t FROM fixtures"
+        ).fetchone()["t"]
+    return {
+        "fixtures_total": total,
+        "upcoming": upcoming,
+        "completed": completed,
+        "last_fixture_sync": last_sync,
+        "source": "football-data.org",
+    }
+
+
 @app.get("/api/v1/readiness", dependencies=[Depends(require_auth)])
 def readiness() -> dict[str, Any]:
     return {
