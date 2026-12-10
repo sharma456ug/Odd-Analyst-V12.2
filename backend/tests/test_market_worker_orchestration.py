@@ -1,8 +1,6 @@
 """Isolated orchestration tests for the dedicated market worker."""
 from __future__ import annotations
 
-import asyncio
-from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -16,7 +14,7 @@ PROVIDER = "licensed_bookmaker"
 
 
 class Adapter:
-    def __init__(self, *, version="1.0", mapping="1"):
+    def __init__(self):
         self.config = PlaywrightProviderConfig(
             provider_id=PROVIDER,
             allowed_hosts=("odds.example",),
@@ -60,8 +58,10 @@ def worker_database(tmp_path, monkeypatch):
         )
     adapter = Adapter()
     register_provider_adapter(adapter, adapter_version="1.0", mapping_version="1")
-    yield adapter
-    unregister_provider_adapter(PROVIDER)
+    try:
+        yield adapter
+    finally:
+        unregister_provider_adapter(PROVIDER)
 
 
 def ledger_rows():
