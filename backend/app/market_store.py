@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import hashlib
-import re
 from typing import Any
 
 MAX_MARKET_SNAPSHOTS = 100_000
@@ -12,10 +11,10 @@ def _event_key(item: dict[str, Any]) -> str:
     # Exact normalized event identity. Provider adapters must map team/competition
     # aliases before ingestion; fuzzy matching is intentionally not guessed here.
     parts = (
-        item["competition"].casefold().strip(),
+        " ".join(item["competition"].casefold().split()),
         item["kickoff_utc"],
-        item["home_team"].casefold().strip(),
-        item["away_team"].casefold().strip(),
+        " ".join(item["home_team"].casefold().split()),
+        " ".join(item["away_team"].casefold().split()),
     )
     return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
 
