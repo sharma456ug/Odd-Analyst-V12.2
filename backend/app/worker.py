@@ -180,10 +180,6 @@ def collect_fixtures() -> dict[str, Any]:
         raise
 
 
-if __name__ == "__main__":
-    collection_result = collect_fixtures()
-    grading_result = grade_completed_predictions()
-    print({"collection": collection_result, "grading": grading_result})
 
 
 def backfill_completed_history(
@@ -389,3 +385,9 @@ def grade_completed_predictions(*, limit: int = 200) -> dict[str, Any]:
         "metric": "multiclass_brier_score",
         "grading_is_idempotent": True,
     }
+
+
+if __name__ == "__main__":
+    collection_result = collect_fixtures()
+    grading_result = grade_completed_predictions()
+    print({"collection": collection_result, "grading": grading_result})
