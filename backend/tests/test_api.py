@@ -127,3 +127,28 @@ def test_dashboard_summary_counts_fixtures(client):
     response = client.get("/api/v1/summary", headers=AUTH)
     assert response.status_code == 200
     assert response.json()["fixtures_total"] >= 1
+
+
+def test_worker_skips_without_provider_call_when_autopilot_off():
+    from app.worker import collect_fixtures
+    result = collect_fixtures()
+    assert result["status"] == "skipped"
+    assert "no provider request" in result["reason"]
+
+
+def test_production_database_fails_closed_without_turso(monkeypatch):
+    from app import main
+    monkeypatch.setattr(main, "APP_ENV", "production")
+    monkeypatch.setattr(main, "TURSO_DATABASE_URL", "")
+    monkeypatch.setattr(main, "TURSO_AUTH_TOKEN", "")
+    with pytest.raises(RuntimeError, match="Production requires a remote Turso"):
+        main._connect()
+
+
+def test_partial_turso_credentials_fail_closed(monkeypatch):
+    from app import main
+    monkeypatch.setattr(main, "APP_ENV", "test")
+    monkeypatch.setattr(main, "TURSO_DATABASE_URL", "libsql://example.turso.io")
+    monkeypatch.setattr(main, "TURSO_AUTH_TOKEN", "")
+    with pytest.raises(RuntimeError, match="Both TURSO_DATABASE_URL"):
+        main._connect()
