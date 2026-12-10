@@ -200,3 +200,8 @@ Quotes from different bookmakers are never combined. Missing, stale, future-date
 This endpoint is preview-only. It does not insert a game into the browser's `games` array, alter `localStorage`, call `getPred()`, create prediction-memory entries, update trackers, or change bankroll/strategy state. The legacy UI remains untouched until the secure host bridge, explicit user review, compatibility checks and rollback behavior are implemented and tested.
 
 The canonical market keys above are an adapter contract, not a claim that BetPawa or any other live provider has been inspected or verified to expose those exact identifiers. Provider-specific mapping must be explicit and tested before collection is enabled.
+
+
+### Selected-provider isolation for legacy previews
+
+The legacy candidate preview reads the active provider from `bookmaker_settings` and evaluates that provider only. It does not silently substitute another bookmaker when the selected provider has missing, stale, suspended or invalid required quotes. This preserves the user's explicit bookmaker selection and prevents accidental mixing of price policies or settlement conventions. Switching providers changes the source used for future previews; historical snapshots remain tagged to their original provider.
