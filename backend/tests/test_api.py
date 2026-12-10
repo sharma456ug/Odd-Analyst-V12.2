@@ -1,6 +1,7 @@
 import os
 import tempfile
 from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -13,9 +14,9 @@ os.environ["SNIPER_DB_PATH"] = str(DB_FILE)
 os.environ["SNIPER_WORKER_ENABLED"] = "false"
 
 from app.main import app, init_db
+from app.worker import normalize_match
 
 init_db()
-
 AUTH = {"Authorization": "Bearer test-token"}
 
 
@@ -74,3 +75,25 @@ def test_status_reports_execution_disabled(client):
     response = client.get("/api/v1/status", headers=AUTH)
     assert response.status_code == 200
     assert response.json()["execution"]["real_money_betting"] == "disabled"
+
+
+def test_fixture_normalization():
+    item = {
+        "id": 123,
+        "utcDate": "2026-12-10T18:00:00Z",
+        "status": "SCHEDULED",
+        "competition": {"code": "PL"},
+        "homeTeam": {"name": "Home FC"},
+        "awayTeam": {"name": "Away FC"},
+        "score": {"fullTime": {"home": None, "away": None}},
+        "lastUpdated": "2026-12-10T06:00:00Z",
+    }
+    row = normalize_match(item, "2026-12-10T07:00:00+00:00")
+    assert row is not None
+    assert row[0] == 123
+    assert row[1] == "PL"
+    assert row[6] is None and row[7] is None
+
+
+def test_fixture_normalization_rejects_incomplete_payload():
+    assert normalize_match({"id": "bad"}, "now") is None
