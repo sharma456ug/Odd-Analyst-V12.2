@@ -224,3 +224,31 @@ def test_fixture_worker_stays_disabled_even_if_database_flag_is_stale(monkeypatc
     assert "no provider request" in result["reason"]
     with main.db() as conn:
         conn.execute("UPDATE system_settings SET autopilot_enabled=0 WHERE id=1")
+
+
+def test_fixture_worker_does_not_reclaim_an_already_running_hourly_job(monkeypatch):
+    from app import main, worker
+    from datetime import datetime, timezone
+
+    monkeypatch.setattr(worker, "WORKER_ENABLED", True)
+    monkeypatch.setenv("FOOTBALL_DATA_TOKEN", "must-not-be-used")
+    now = datetime.now(timezone.utc)
+    key = f"fixture-sync:{now.strftime('%Y%m%d%H')}"
+    with main.db() as conn:
+        conn.execute(
+            """INSERT OR REPLACE INTO job_ledger
+               (idempotency_key, job_type, state, detail)
+               VALUES (?, 'collect_fixtures', 'running', 'claimed by another worker')""",
+            (key,),
+        )
+
+    def forbidden_provider_call(*args, **kwargs):
+        raise AssertionError("an already-running job must not call the provider again")
+
+    monkeypatch.setattr(worker, "fetch_matches", forbidden_provider_call)
+    result = worker.collect_fixtures()
+
+    assert result["status"] == "skipped"
+    assert "already claimed" in result["reason"] or "claim could not be verified" in result["reason"]
+    with main.db() as conn:
+        conn.execute("DELETE FROM job_ledger WHERE idempotency_key=?", (key,))
