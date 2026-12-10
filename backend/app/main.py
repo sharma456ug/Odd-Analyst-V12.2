@@ -508,7 +508,8 @@ def market_price_history(
     with db() as conn:
         rows = conn.execute(
             """SELECT provider_id, event_id, market_key, selection_key,
-                      decimal_odds, selection_status, observed_at_utc, source_url
+                      decimal_odds, selection_status, observed_at_utc, source_url,
+                      mapping_version
                FROM market_snapshots
                WHERE provider_id=? AND event_id=? AND market_key=? AND selection_key=?
                ORDER BY observed_at_utc DESC, id DESC LIMIT ?""",
