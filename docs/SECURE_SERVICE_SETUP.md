@@ -77,7 +77,7 @@ To configure the browser session bridge:
 5. Apply edge-level login rate limiting and request logging redaction. The built-in five-failure throttle is per application process and is only an additional safeguard.
 6. Test login, cookie flags, CSRF rejection, logout, expiry, cross-origin rejection and API token non-disclosure before enabling the UI.
 
-GitHub Pages cannot host this BFF or share a same-origin session with a separate API host. Do not enable browser bearer-token storage or place `SNIPER_API_TOKEN` in localStorage/sessionStorage. The Command Centre remains unmounted until the UI is served by the same HTTPS origin (or a reviewed reverse proxy) and the bridge has passing tests.
+To mount the login gate on a same-origin hosted copy of the UI, load `/frontend/sniper-browser-app.js` as an ES module and call `mountSniperBrowserApp({ root: document.querySelector('#app-root') })`. The entrypoint submits the password to `/auth/login`, then mounts the existing Command Centre with the same-origin API and CSRF helpers. It has not been added to the GitHub Pages build because GitHub Pages cannot host this BFF or share a same-origin session with a separate API host. Do not enable browser bearer-token storage or place `SNIPER_API_TOKEN` in localStorage/sessionStorage. The Command Centre remains unmounted until the UI is served by the same HTTPS origin (or a reviewed reverse proxy) and the bridge has passing tests.
 
 ## 6. Live-test gate
 
