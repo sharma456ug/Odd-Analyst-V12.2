@@ -38,12 +38,14 @@ def observation(event_id, odds, observed_at):
 
 def reset_market_data():
     with db() as conn:
+        # Tests use the isolated SQLite test database. Clear only test snapshots;
+        # never delete unrelated provider profiles from the shared test schema.
         conn.execute("DELETE FROM market_snapshots")
-        conn.execute("DELETE FROM bookmaker_profiles WHERE provider_id != 'betpawa_ug'")
         conn.execute(
-            "INSERT OR REPLACE INTO bookmaker_profiles "
+            "INSERT INTO bookmaker_profiles "
             "(provider_id, display_name, base_url, enabled) "
-            "VALUES ('second_book', 'Second Book', 'https://second.example', 1)"
+            "VALUES ('second_book', 'Second Book', 'https://second.example', 1) "
+            "ON CONFLICT(provider_id) DO NOTHING"
         )
 
 
