@@ -165,3 +165,18 @@ For event alignment, a provider adapter must use the same canonical competition 
 `frontend/sniper-command-centre.css` provides the responsive layout. This composition is still a standalone ES module. It has not been mounted into the original `index.html`, because a same-origin secure session/BFF bridge is not yet implemented. The original UI remains unchanged.
 
 The market-alignment service has focused tests for complete fresh markets, de-vig normalization, incomplete markets, stale quotes and suspended selections. These tests are committed but have not yet been executed by CI; do not treat them as passing until a workflow result or local test output confirms that.
+
+
+## Legacy V12.2 engine interoperability boundary
+
+The original `index.html` remains byte-for-byte unchanged. Its existing game records use the local shape `{id, home, away, league, start, odds, openOdds}`; the legacy prediction engine consumes bookmaker inputs such as 1X2 and Over 2.5 through its own de-vig, Ghost Pricer, Lambda Calibrator, Margin Map, strategy tournament, ICB and prediction-memory modules.
+
+The backend fixture feed does not contain bookmaker prices. Therefore:
+- Never create a legacy game with fabricated odds or placeholder prices.
+- A future adapter may create/update a legacy game only when a stable backend fixture ID is retained and the required market prices are present and fresh.
+- Map canonical 1X2 and supported total-goals selections into the legacy `odds` object only after market/settlement semantics are explicitly matched.
+- Preserve backend fixture ID, provider event ID, quote snapshot IDs, observed timestamps and model version alongside the legacy game record.
+- Do not overwrite legacy model probabilities or local prediction history with backend values. Run both engines against the same verified inputs, compare outputs, and record versioned differences first.
+- Keep legacy localStorage history and backend prediction/grade records separate until an idempotent reconciliation design and backup/rollback tests exist.
+
+The shared Command Centre currently exposes the backend pipeline beside the provider and market panels. It does not yet call the legacy engine's lexical state or ICB bus. That final adapter is deliberately blocked on the secure same-origin session/BFF bridge and a reproducible compatibility test. This avoids corrupting the user's existing strategy, tracker, bankroll and learning history.
