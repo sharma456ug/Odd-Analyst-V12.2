@@ -1,0 +1,9 @@
+.sniper-login-shell{max-width:460px;margin:32px auto;padding:24px;border:1px solid #d6dbe3;border-radius:14px;background:#fff;color:#172033;font:inherit}
+.sniper-login-shell form{display:grid;gap:12px}
+.sniper-login-shell h1{margin:0;font-size:1.35rem}
+.sniper-login-shell p{margin:0}
+.sniper-login-shell label{font-weight:600}
+.sniper-login-shell input{width:100%;box-sizing:border-box;padding:12px;border:1px solid #aeb8c7;border-radius:8px;font:inherit}
+.sniper-login-shell button{padding:11px 16px;border:0;border-radius:8px;background:#172033;color:#fff;font:inherit;font-weight:600;cursor:pointer}
+.sniper-login-shell button:disabled{opacity:.55;cursor:wait}
+.sniper-login-shell [role=alert]{min-height:1.2em;color:#a32626}
