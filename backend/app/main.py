@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field, ConfigDict
 
 from app.model import predict_scoreline
 from app.features import estimate_expected_goals
+from app.evaluation import evaluate_walk_forward
 
 APP_VERSION = "12.3.0"
 DB_PATH = Path(os.getenv("SNIPER_DB_PATH", "./data/sniper.sqlite3"))
@@ -423,6 +424,26 @@ def estimate_fixture(match_id: int) -> dict[str, Any]:
         "fixture": target,
         "estimate": estimate,
         "probability_analysis": probabilities,
+    }
+
+
+@app.get("/api/v1/evaluate", dependencies=[Depends(require_auth)])
+def evaluate_competition(competition_code: str, limit: int = 100) -> dict[str, Any]:
+    if not competition_code or len(competition_code) > 12:
+        raise HTTPException(status_code=400, detail="A valid competition code is required")
+    if not 1 <= limit <= 200:
+        raise HTTPException(status_code=400, detail="limit must be between 1 and 200")
+    with db() as conn:
+        fixtures = conn.execute(
+            "SELECT home_team, away_team, home_score, away_score, status, utc_date "
+            "FROM fixtures WHERE competition_code=? AND status='FINISHED' "
+            "AND home_score IS NOT NULL AND away_score IS NOT NULL "
+            "ORDER BY utc_date DESC LIMIT 1000",
+            (competition_code,),
+        ).fetchall()
+    return {
+        "competition_code": competition_code,
+        "evaluation": evaluate_walk_forward(fixtures, evaluation_limit=limit),
     }
 
 
