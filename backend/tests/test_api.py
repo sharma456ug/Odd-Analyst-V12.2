@@ -188,3 +188,17 @@ def test_fixture_worker_persists_and_deduplicates_with_mock_provider(monkeypatch
         conn.execute("UPDATE system_settings SET autopilot_enabled=0 WHERE id=1")
     assert stored["home_team"] == "Mock Home"
     assert stored["away_team"] == "Mock Away"
+
+
+def test_live_readiness_checks_database_without_claiming_production_ready(client):
+    response = client.get("/api/v1/readiness/live", headers=AUTH)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["database"] == "connected"
+    assert body["engine"] == "sqlite"
+    assert body["production_database"] is False
+    assert body["production_ready"] is False
+
+
+def test_live_readiness_is_authenticated(client):
+    assert client.get("/api/v1/readiness/live").status_code == 401
