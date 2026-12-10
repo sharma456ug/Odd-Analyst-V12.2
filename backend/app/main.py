@@ -480,6 +480,35 @@ def compare_market_prices(limit: int = 100) -> dict[str, Any]:
     }
 
 
+@app.get("/api/v1/markets/history", dependencies=[Depends(require_auth)])
+def market_price_history(
+    provider_id: str,
+    event_id: str,
+    market_key: str,
+    selection_key: str,
+    limit: int = 100,
+) -> dict[str, Any]:
+    limit = max(2, min(limit, 500))
+    with db() as conn:
+        rows = conn.execute(
+            """SELECT provider_id, event_id, market_key, selection_key,
+                      decimal_odds, selection_status, observed_at_utc, source_url
+               FROM market_snapshots
+               WHERE provider_id=? AND event_id=? AND market_key=? AND selection_key=?
+               ORDER BY observed_at_utc DESC, id DESC LIMIT ?""",
+            (provider_id, event_id, market_key, selection_key, limit),
+        ).fetchall()
+    items = list(reversed(rows))
+    return {
+        "provider_id": provider_id,
+        "event_id": event_id,
+        "market_key": market_key,
+        "selection_key": selection_key,
+        "items": items,
+        "count": len(items),
+    }
+
+
 @app.post("/api/v1/jobs", status_code=202, dependencies=[Depends(require_auth)])
 def register_job(payload: JobRequest) -> dict[str, Any]:
     with db() as conn:
