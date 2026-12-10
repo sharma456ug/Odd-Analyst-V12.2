@@ -61,12 +61,16 @@ class PlaywrightReadOnlySession:
     def validate_target(self, url: str) -> str:
         parsed = urlparse(url)
         host = (parsed.hostname or "").lower()
+        try:
+            valid_port = parsed.port in (None, 443)
+        except ValueError:
+            valid_port = False
         if (
             parsed.scheme != "https"
             or not host
             or parsed.username
             or parsed.password
-            or parsed.port not in (None, 443)
+            or not valid_port
             or host not in {item.lower() for item in self.config.allowed_hosts}
         ):
             raise ProviderAccessError("target must be HTTPS on an explicitly allowed host")
