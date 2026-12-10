@@ -14,6 +14,7 @@ export function mountBookmakerSettings({ root, apiFetch }) {
 
   let state = null;
   let busy = false;
+  let disposed = false;
 
   const request = async (path, options = {}) => {
     const response = await apiFetch(path, {
@@ -26,6 +27,7 @@ export function mountBookmakerSettings({ root, apiFetch }) {
   };
 
   const render = () => {
+    if (disposed) return;
     if (!state) {
       root.innerHTML = '<section class="bookmaker-settings"><p>Loading bookmaker settings…</p></section>';
       return;
@@ -106,54 +108,75 @@ export function mountBookmakerSettings({ root, apiFetch }) {
 
   const setStatus = (message, error = false) => {
     const el = root.querySelector("#bk-status");
-    if (el) {
+    if (el && !disposed) {
       el.textContent = message;
       el.dataset.state = error ? "error" : "ok";
     }
   };
 
   const refresh = async () => {
-    state = await request("/api/v1/bookmakers");
+    const nextState = await request("/api/v1/bookmakers");
+    if (disposed) return;
+    state = nextState;
     render();
   };
 
   const save = async () => {
-    if (busy) return;
-    busy = true; render();
+    if (busy || disposed) return;
+    const active_provider_id = root.querySelector("#bk-active")?.value;
+    const scan_interval_minutes = Number(root.querySelector("#bk-interval")?.value);
+    if (!active_provider_id || !Number.isFinite(scan_interval_minutes)) {
+      setStatus("Choose a valid bookmaker and scan interval.", true);
+      return;
+    }
+    busy = true;
+    render();
     try {
-      const active_provider_id = root.querySelector("#bk-active").value;
-      const scan_interval_minutes = Number(root.querySelector("#bk-interval").value);
-      state = await request("/api/v1/bookmakers", {
+      const nextState = await request("/api/v1/bookmakers", {
         method: "PATCH",
-        body: JSON.stringify({ active_provider_id, scan_interval_minutes, markets_enabled: false }),
+        body: JSON.stringify({ active_provider_id, scan_interval_minutes }),
       });
-      render(); setStatus("Settings saved. Market scanning remains OFF until adapter verification.");
+      if (disposed) return;
+      state = nextState;
+      render();
+      setStatus("Settings saved. Provider selection updated; collection remains governed by server-side safety controls.");
     } catch (error) {
-      render(); setStatus(error.message, true);
+      if (!disposed) {
+        render();
+        setStatus(error.message, true);
+      }
     } finally {
       busy = false;
-      root.querySelector("#bk-save")?.removeAttribute("disabled");
-      root.querySelector("#bk-register")?.removeAttribute("disabled");
+      if (!disposed) {
+        root.querySelector("#bk-save")?.removeAttribute("disabled");
+        root.querySelector("#bk-register")?.removeAttribute("disabled");
+      }
     }
   };
 
   const register = async () => {
-    if (busy) return;
+    if (busy || disposed) return;
     const provider_id = root.querySelector("#bk-key").value.trim().toLowerCase();
     const display_name = root.querySelector("#bk-name").value.trim();
     const base_url = root.querySelector("#bk-url").value.trim();
     busy = true;
     try {
-      state = await request("/api/v1/bookmakers", {
+      const nextState = await request("/api/v1/bookmakers", {
         method: "POST",
         body: JSON.stringify({ provider_id, display_name, base_url }),
       });
-      render(); setStatus("Provider profile registered. Adapter is not implemented; no scan started.");
-    } catch (error) { setStatus(error.message, true); }
-    finally {
+      if (disposed) return;
+      state = nextState;
+      render();
+      setStatus("Provider profile registered. Adapter is not implemented; no scan started.");
+    } catch (error) {
+      if (!disposed) setStatus(error.message, true);
+    } finally {
       busy = false;
-      root.querySelector("#bk-save")?.removeAttribute("disabled");
-      root.querySelector("#bk-register")?.removeAttribute("disabled");
+      if (!disposed) {
+        root.querySelector("#bk-save")?.removeAttribute("disabled");
+        root.querySelector("#bk-register")?.removeAttribute("disabled");
+      }
     }
   };
 
@@ -161,5 +184,11 @@ export function mountBookmakerSettings({ root, apiFetch }) {
     root.innerHTML = `<section class="bookmaker-settings"><p role="alert">${escapeHtml(error.message)}</p></section>`;
   });
 
-  return { refresh, unmount() { root.replaceChildren(); } };
+  return {
+    refresh,
+    unmount() {
+      disposed = true;
+      root.replaceChildren();
+    },
+  };
 }
