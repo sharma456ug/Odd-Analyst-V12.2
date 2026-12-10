@@ -11,7 +11,7 @@ This branch is a development candidate, not a live-ready betting system. Do not 
 - Real-money execution is not implemented.
 - No live bookmaker adapter is registered by default.
 - No live provider data has been collected or reconciled.
-- A FastAPI browser-session bridge, PBKDF2 password-hash helper, CSRF enforcement, same-origin frontend helper, and login bootstrap entrypoint are now implemented with tests. They are not yet CI-verified or deployed, and the entrypoint is not mounted into GitHub Pages.
+- A FastAPI browser-session bridge, PBKDF2 password-hash helper, CSRF enforcement, same-origin frontend helper, login bootstrap, and static host that injects the Command Centre into the preserved legacy UI are implemented with tests. They are not yet CI-verified or deployed. GitHub Pages remains unchanged; the same-origin version is served only when the FastAPI host is deployed.
 - The Render blueprint is a test template only; the service has not been deployed.
 - The GitHub Actions run/status for the latest development commits has not been observed. A workflow file existing is not evidence that CI passed.
 
@@ -39,5 +39,5 @@ The first live test must be read-only and limited to one approved provider, one 
 - Production/non-production Turso credentials and football-data.org token have not been configured or verified.
 - No authorized non-BetPawa live market adapter exists.
 - Worker deployment and live provider reconciliation have not been performed.
-- Browser-session code is implemented but host secrets, deployment, edge rate limiting, security verification and final UI mounting remain incomplete.
+- Browser-session and same-origin static-host code are implemented, but host secrets, deployment, edge rate limiting and security verification remain incomplete.
 - Production deployment is intentionally not performed.
