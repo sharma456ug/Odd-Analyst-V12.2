@@ -138,6 +138,17 @@ def init_db() -> None:
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )""",
+            """CREATE TABLE IF NOT EXISTS bookmaker_adapter_registry (
+                provider_id TEXT PRIMARY KEY,
+                adapter_version TEXT NOT NULL,
+                mapping_version TEXT NOT NULL,
+                access_review_status TEXT NOT NULL DEFAULT 'pending'
+                    CHECK (access_review_status IN ('pending','verified','blocked')),
+                enabled INTEGER NOT NULL DEFAULT 0,
+                reviewed_at TEXT,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY(provider_id) REFERENCES bookmaker_profiles(provider_id)
+            )""",
             """CREATE TABLE IF NOT EXISTS job_ledger (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 idempotency_key TEXT NOT NULL UNIQUE,
@@ -346,6 +357,38 @@ def _bookmaker_secret_status(provider_id: str) -> dict[str, bool]:
     }
 
 
+@app.get("/api/v1/bookmakers/adapters", dependencies=[Depends(require_auth)])
+def get_bookmaker_adapter_registry() -> dict[str, Any]:
+    """Expose adapter approval/configuration state without exposing secret values."""
+    with db() as conn:
+        rows = conn.execute(
+            """SELECT r.provider_id, p.display_name, r.adapter_version,
+                      r.mapping_version, r.access_review_status, r.enabled,
+                      r.reviewed_at, r.updated_at
+               FROM bookmaker_adapter_registry r
+               JOIN bookmaker_profiles p ON p.provider_id=r.provider_id
+               ORDER BY p.display_name"""
+        ).fetchall()
+    providers = []
+    for row in rows:
+        prefix = "BOOKMAKER_" + re.sub(r"[^A-Z0-9]", "_", row["provider_id"].upper())
+        providers.append({
+            **row,
+            "enabled": bool(row["enabled"]),
+            "access_approved_in_environment": os.getenv(
+                prefix + "_ACCESS_APPROVED", "false"
+            ).lower() == "true",
+            "allowed_hosts_configured": bool(os.getenv(prefix + "_ALLOWED_HOSTS")),
+            "username_configured": bool(os.getenv(prefix + "_USERNAME")),
+            "password_configured": bool(os.getenv(prefix + "_PASSWORD")),
+        })
+    return {
+        "providers": providers,
+        "secret_values_exposed": False,
+        "note": "Only reviewed adapters with matching environment approval and host allowlists can run.",
+    }
+
+
 @app.get("/api/v1/bookmakers", dependencies=[Depends(require_auth)])
 def get_bookmaker_settings() -> dict[str, Any]:
     with db() as conn:
@@ -363,7 +406,7 @@ def get_bookmaker_settings() -> dict[str, Any]:
             "selected": provider_id == settings["active_provider_id"],
             "adapter_status": (
                 "blocked_by_published_terms" if provider_id == "betpawa_ug"
-                else "not_implemented"
+                else "not_registered"
             ),
             "access_status": (
                 "automated_access_prohibited" if provider_id == "betpawa_ug"
