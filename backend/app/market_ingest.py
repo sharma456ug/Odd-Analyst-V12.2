@@ -11,6 +11,8 @@ from urllib.parse import urlparse
 from datetime import datetime, timezone
 from typing import Any
 
+from app.provider_market_mapping import MarketMappingError, map_provider_market
+
 
 class MarketRecordError(ValueError):
     """Raised when an observed market record is incomplete or invalid."""
@@ -70,8 +72,27 @@ def normalize_market_observation(
     if not isinstance(provider, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{1,47}", provider):
         raise MarketRecordError("provider identifier is invalid")
 
+    normalized_raw = dict(raw)
+    mapping_version = raw.get("mapping_version")
+    if "provider_market_name" in raw or "provider_selection_name" in raw:
+        if "provider_market_name" not in raw or "provider_selection_name" not in raw:
+            raise MarketRecordError("provider market and selection labels must be supplied together")
+        try:
+            mapped = map_provider_market(
+                raw["provider_market_name"],
+                raw["provider_selection_name"],
+                line=raw.get("market_line"),
+            )
+        except MarketMappingError as exc:
+            raise MarketRecordError(str(exc)) from exc
+        normalized_raw["market_key"] = mapped["market_key"]
+        normalized_raw["selection_key"] = mapped["selection_key"]
+        normalized_raw["market_name"] = raw["provider_market_name"]
+        normalized_raw["selection_name"] = raw["provider_selection_name"]
+        mapping_version = mapped["mapping_version"]
+
     fields = {
-        key: _required_text(raw, key, limit)
+        key: _required_text(normalized_raw, key, limit)
         for key, limit in _TEXT_LIMITS.items()
     }
     kickoff_utc = _timestamp(raw.get("kickoff_utc"), "kickoff_utc")
@@ -128,4 +149,5 @@ def normalize_market_observation(
         "observed_at_utc": observed_utc,
         "source_url": source_url,
         "source_event_updated_at": raw.get("source_event_updated_at"),
+        "mapping_version": mapping_version,
     }
