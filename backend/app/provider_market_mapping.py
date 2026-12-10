@@ -104,8 +104,14 @@ def map_provider_market(
     }:
         raise MarketMappingError("selection does not belong to double chance")
 
+    # Encode the exact total line into the persisted market key. The current
+    # snapshot schema compares market_key directly, so this prevents line mixing.
+    canonical_market_key = (
+        f"over_under_{line_value.replace(chr(46), chr(95))}"
+        if market_key == "over_under" else market_key
+    )
     return {
-        "market_key": market_key,
+        "market_key": canonical_market_key,
         "selection_key": selection_key,
         "line": line_value,
         "mapping_version": MAPPING_VERSION,
