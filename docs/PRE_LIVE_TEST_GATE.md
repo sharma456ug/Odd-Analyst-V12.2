@@ -11,7 +11,7 @@ This branch is a development candidate, not a live-ready betting system. Do not 
 - Real-money execution is not implemented.
 - No live bookmaker adapter is registered by default.
 - No live provider data has been collected or reconciled.
-- The Command Centre composition and same-origin API helper exist, but the secure host/BFF session bridge is not implemented and the new composition is not mounted into the legacy UI.
+- A FastAPI browser-session bridge, PBKDF2 password-hash helper, CSRF enforcement, same-origin frontend helper, and login bootstrap entrypoint are now implemented with tests. They are not yet CI-verified or deployed, and the entrypoint is not mounted into GitHub Pages.
 - The Render blueprint is a test template only; the service has not been deployed.
 - The GitHub Actions run/status for the latest development commits has not been observed. A workflow file existing is not evidence that CI passed.
 
@@ -24,7 +24,7 @@ This branch is a development candidate, not a live-ready betting system. Do not 
 5. **Market provider:** Select a provider whose automated read-only access is explicitly authorized. Implement and review its adapter, exact host allowlist, versioned market mappings, source provenance, freshness checks, and provider-specific test fixtures. Do not use BetPawa automated collection without explicit written authorization. Never bypass login protections, CAPTCHA, MFA, rate limits, or access controls.
 6. **Worker:** Verify the dedicated worker runtime and browser dependencies. Run one manually triggered, bounded, read-only collection cycle against the authorized provider. Confirm the worker ledger, persisted observations, duplicate handling, failure handling, and no unexpected network destinations.
 7. **Model and market:** Use a known test fixture to verify canonical event matching, same-provider quote completeness, freshness rejection, cross-provider comparison, implied-probability handling, and model/market alignment. Keep model calibration marked unestablished until adequate out-of-sample graded data exists.
-8. **UI and authentication:** Implement and security-review the same-origin BFF/session/CSRF bridge before mounting the Command Centre. Verify that no API token, provider credential, cookie, or session secret reaches browser storage or logs.
+8. **UI and authentication:** Configure the browser session secrets, deploy the API and UI under one HTTPS origin (or reviewed same-origin reverse proxy), apply edge login rate limiting, and security-test login, cookie flags, CSRF rejection, logout, expiry and token non-disclosure before mounting the Command Centre.
 9. **Operational controls:** Verify kill switch, collection OFF default, bounded schedules, concurrency/locks, request budgets, database caps, alerting, audit trail, and rollback.
 10. **Release decision:** Only after all applicable gates pass should a separate, explicit deployment authorization be considered. A passing unit suite alone is not production readiness.
 
@@ -39,5 +39,5 @@ The first live test must be read-only and limited to one approved provider, one 
 - Production/non-production Turso credentials and football-data.org token have not been configured or verified.
 - No authorized non-BetPawa live market adapter exists.
 - Worker deployment and live provider reconciliation have not been performed.
-- Secure BFF/session/CSRF bridge and final Command Centre mounting are incomplete.
+- Browser-session code is implemented but host secrets, deployment, edge rate limiting, security verification and final UI mounting remain incomplete.
 - Production deployment is intentionally not performed.
