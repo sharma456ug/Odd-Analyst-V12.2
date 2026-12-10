@@ -6,7 +6,7 @@ from typing import Any
 
 import httpx
 
-from app.main import db, init_db
+from app.main import WORKER_ENABLED, db, init_db
 
 API_ROOT = "https://api.football-data.org/v4"
 MAX_FIXTURES = max(100, min(int(os.getenv("SNIPER_MAX_FIXTURES", "25000")), 100000))
@@ -73,6 +73,8 @@ def fetch_matches(token: str, date_from: str, date_to: str) -> list[dict[str, An
 
 def collect_fixtures() -> dict[str, Any]:
     init_db()
+    if not WORKER_ENABLED:
+        return {"status": "skipped", "reason": "worker is disabled; no provider request made"}
     with db() as conn:
         settings = conn.execute(
             "SELECT autopilot_enabled FROM system_settings WHERE id=1"
