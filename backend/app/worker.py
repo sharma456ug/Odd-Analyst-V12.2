@@ -339,3 +339,52 @@ def backfill_completed_history(
         "skipped_at_capacity": total_skipped,
         "fixture_capacity": MAX_FIXTURES,
     }
+
+
+
+def grade_completed_predictions(*, limit: int = 200) -> dict[str, Any]:
+    """Grade stored 1X2 predictions against completed fixture results exactly once."""
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+        raise ValueError("limit must be an integer between 1 and 500")
+    init_db()
+    with db() as conn:
+        rows = conn.execute(
+            """SELECT p.id, p.p_home, p.p_draw, p.p_away,
+                      f.home_score, f.away_score
+               FROM prediction_records p
+               JOIN fixtures f ON f.match_id=p.fixture_id
+               WHERE p.graded_at IS NULL AND f.status='FINISHED'
+                 AND f.home_score IS NOT NULL AND f.away_score IS NOT NULL
+               ORDER BY p.id ASC LIMIT ?""",
+            (limit,),
+        ).fetchall()
+        graded = []
+        for row in rows:
+            if row["home_score"] > row["away_score"]:
+                outcome = "HOME"
+            elif row["home_score"] < row["away_score"]:
+                outcome = "AWAY"
+            else:
+                outcome = "DRAW"
+            target_home = 1.0 if outcome == "HOME" else 0.0
+            target_draw = 1.0 if outcome == "DRAW" else 0.0
+            target_away = 1.0 if outcome == "AWAY" else 0.0
+            brier = (
+                (row["p_home"] - target_home) ** 2
+                + (row["p_draw"] - target_draw) ** 2
+                + (row["p_away"] - target_away) ** 2
+            ) / 3.0
+            conn.execute(
+                """UPDATE prediction_records
+                   SET actual_outcome=?, brier_score=?, graded_at=CURRENT_TIMESTAMP
+                   WHERE id=? AND graded_at IS NULL""",
+                (outcome, brier, row["id"]),
+            )
+            graded.append({"prediction_id": row["id"], "outcome": outcome, "brier_score": brier})
+    return {
+        "status": "succeeded",
+        "graded_count": len(graded),
+        "items": graded,
+        "metric": "multiclass_brier_score",
+        "grading_is_idempotent": True,
+    }
