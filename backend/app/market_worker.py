@@ -67,6 +67,24 @@ def validate_registry_approval(
         raise MarketWorkerError("registered provider host is not approved")
 
 
+def validate_worker_registration(
+    provider_id: str,
+    adapter: MarketProviderAdapter,
+    registry_row: Any,
+) -> None:
+    """Require the exact in-process adapter and versions approved in the DB."""
+    registration = get_provider_adapter(provider_id)
+    if not registration or registration.adapter is not adapter:
+        raise MarketWorkerError("adapter is not registered in this worker process")
+    if not registry_row:
+        raise MarketWorkerError("provider adapter is not registered in the database")
+    if (
+        registration.adapter_version != registry_row["adapter_version"]
+        or registration.mapping_version != registry_row["mapping_version"]
+    ):
+        raise MarketWorkerError("worker adapter versions do not match the reviewed registry")
+
+
 def _validate_adapter(adapter: MarketProviderAdapter, base_url: str) -> None:
     config = adapter.config
     if not config.access_permitted:
@@ -158,14 +176,10 @@ def run_provider_collection(adapter: MarketProviderAdapter) -> dict[str, Any]:
                 "status": "blocked",
                 "reason": "BetPawa automated browser access requires written authorization",
             }
-        registration = get_provider_adapter(provider_id)
-        if not registration or registration.adapter is not adapter:
-            return {"status": "blocked", "reason": "adapter is not registered in this worker process"}
-        if (
-            registration.adapter_version != registry["adapter_version"]
-            or registration.mapping_version != registry["mapping_version"]
-        ):
-            return {"status": "blocked", "reason": "worker adapter versions do not match the reviewed registry"}
+        try:
+            validate_worker_registration(provider_id, adapter, registry)
+        except MarketWorkerError as exc:
+            return {"status": "blocked", "reason": str(exc)}
         if not adapter.config.access_permitted:
             return {"status": "blocked", "reason": "provider access has not been approved"}
         try:
