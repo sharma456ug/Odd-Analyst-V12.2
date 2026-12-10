@@ -1,6 +1,7 @@
 import os
 import tempfile
 from pathlib import Path
+import pytest
 from fastapi.testclient import TestClient
 
 DB_FILE = Path(tempfile.gettempdir()) / "sniper-engine-v123-tests.sqlite3"
@@ -13,29 +14,34 @@ os.environ["SNIPER_WORKER_ENABLED"] = "false"
 
 from app.main import app
 
-client = TestClient(app)
 AUTH = {"Authorization": "Bearer test-token"}
 
 
-def test_health_is_public_and_minimal():
+@pytest.fixture(scope="module")
+def client():
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+def test_health_is_public_and_minimal(client):
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
     assert "database" not in response.json()
 
 
-def test_private_endpoints_require_auth():
+def test_private_endpoints_require_auth(client):
     assert client.get("/api/v1/status").status_code == 401
 
 
-def test_settings_are_safe_by_default():
+def test_settings_are_safe_by_default(client):
     response = client.get("/api/v1/settings", headers=AUTH)
     assert response.status_code == 200
     assert response.json()["autopilot_enabled"] is False
     assert response.json()["worker_enabled"] is False
 
 
-def test_autopilot_cannot_be_enabled_without_worker():
+def test_autopilot_cannot_be_enabled_without_worker(client):
     response = client.patch(
         "/api/v1/settings",
         headers=AUTH,
@@ -44,7 +50,7 @@ def test_autopilot_cannot_be_enabled_without_worker():
     assert response.status_code == 409
 
 
-def test_job_ledger_is_idempotent():
+def test_job_ledger_is_idempotent(client):
     payload = {"idempotency_key": "test-job-0001", "job_type": "collect_fixtures"}
     first = client.post("/api/v1/jobs", headers=AUTH, json=payload)
     second = client.post("/api/v1/jobs", headers=AUTH, json=payload)
@@ -53,7 +59,7 @@ def test_job_ledger_is_idempotent():
     assert first.json()["id"] == second.json()["id"]
 
 
-def test_invalid_job_type_is_rejected():
+def test_invalid_job_type_is_rejected(client):
     response = client.post(
         "/api/v1/jobs",
         headers=AUTH,
@@ -62,7 +68,7 @@ def test_invalid_job_type_is_rejected():
     assert response.status_code == 422
 
 
-def test_status_reports_execution_disabled():
+def test_status_reports_execution_disabled(client):
     response = client.get("/api/v1/status", headers=AUTH)
     assert response.status_code == 200
     assert response.json()["execution"]["real_money_betting"] == "disabled"
