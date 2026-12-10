@@ -86,7 +86,7 @@ export function mountBookmakerSettings({ root, apiFetch }) {
           <p>Registration stores only provider metadata. It does not create a browser adapter or start scanning.</p>
         </details>
         <p class="settings-warning">BetPawa automated collection is blocked by its published terms. Do not configure BetPawa login credentials for this system. Use a licensed odds provider that expressly permits automated collection and analytics.</p>
-        <h3>Provider credentials & connection status</h3>
+        <h3>Provider access & connection status</h3>
         <div class="provider-list">${cards}</div>
         <p class="settings-warning">Market collection: ${state.markets_enabled ? "requested" : "OFF"} · Scanner active: NO.
         Bet placement, betslips, deposits, withdrawals and cashouts are not supported.</p>
