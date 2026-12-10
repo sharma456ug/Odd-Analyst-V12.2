@@ -4,6 +4,8 @@ import hmac
 import math
 import os
 import sqlite3
+import re
+from urllib.parse import urlparse
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from typing import Any
@@ -15,7 +17,7 @@ from app.model import predict_scoreline
 from app.features import estimate_expected_goals
 from app.evaluation import evaluate_walk_forward
 
-APP_VERSION = "12.3.0"
+APP_VERSION = "12.4.0"
 DB_PATH = Path(os.getenv("SNIPER_DB_PATH", "./data/sniper.sqlite3"))
 API_TOKEN = os.getenv("SNIPER_API_TOKEN", "")
 APP_ENV = os.getenv("APP_ENV", "production")
@@ -112,6 +114,21 @@ def init_db() -> None:
                 max_daily_matches INTEGER NOT NULL DEFAULT 100,
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )""",
+            """CREATE TABLE IF NOT EXISTS bookmaker_settings (
+                id INTEGER PRIMARY KEY CHECK (id=1),
+                active_provider_id TEXT NOT NULL DEFAULT 'betpawa_ug',
+                markets_enabled INTEGER NOT NULL DEFAULT 0,
+                scan_interval_minutes INTEGER NOT NULL DEFAULT 30,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )""",
+            """CREATE TABLE IF NOT EXISTS bookmaker_profiles (
+                provider_id TEXT PRIMARY KEY,
+                display_name TEXT NOT NULL,
+                base_url TEXT NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )""",
             """CREATE TABLE IF NOT EXISTS job_ledger (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 idempotency_key TEXT NOT NULL UNIQUE,
@@ -159,6 +176,12 @@ def init_db() -> None:
         for statement in statements:
             conn.execute(statement)
         conn.execute("INSERT OR IGNORE INTO system_settings (id) VALUES (1)")
+        conn.execute("INSERT OR IGNORE INTO bookmaker_settings (id) VALUES (1)")
+        conn.execute(
+            """INSERT OR IGNORE INTO bookmaker_profiles
+               (provider_id, display_name, base_url, enabled)
+               VALUES ('betpawa_ug', 'BetPawa Uganda', 'https://www.betpawa.ug', 1)"""
+        )
         conn.execute(
             "DELETE FROM job_ledger WHERE id NOT IN "
             "(SELECT id FROM job_ledger ORDER BY id DESC LIMIT 5000)"
@@ -197,6 +220,20 @@ class SettingsPatch(BaseModel):
     autopilot_enabled: bool | None = None
     collection_interval_minutes: int | None = Field(default=None, ge=15, le=360)
     max_daily_matches: int | None = Field(default=None, ge=1, le=500)
+
+
+class BookmakerSettingsPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    active_provider_id: str | None = Field(default=None, min_length=2, max_length=48, pattern=r"^[a-z0-9][a-z0-9_-]*$")
+    markets_enabled: bool | None = None
+    scan_interval_minutes: int | None = Field(default=None, ge=15, le=360)
+
+
+class BookmakerProfileCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    provider_id: str = Field(min_length=2, max_length=48, pattern=r"^[a-z0-9][a-z0-9_-]*$")
+    display_name: str = Field(min_length=2, max_length=80)
+    base_url: str = Field(min_length=9, max_length=240)
 
 
 class JobRequest(BaseModel):
@@ -276,6 +313,106 @@ def patch_settings(payload: SettingsPatch) -> dict[str, Any]:
             f"UPDATE system_settings SET {', '.join(assignments)} WHERE id=1", params
         )
     return get_settings()
+
+
+def _bookmaker_secret_status(provider_id: str) -> dict[str, bool]:
+    if provider_id == "betpawa_ug":
+        return {
+            "username_configured": bool(os.getenv("BETPAWA_USERNAME")),
+            "password_configured": bool(os.getenv("BETPAWA_PASSWORD")),
+            "base_url_configured": bool(os.getenv("BETPAWA_BASE_URL", "https://www.betpawa.ug")),
+            "headless_configured": bool(os.getenv("PLAYWRIGHT_HEADLESS", "true")),
+        }
+    prefix = "BOOKMAKER_" + re.sub(r"[^A-Z0-9]", "_", provider_id.upper())
+    return {
+        "username_configured": bool(os.getenv(prefix + "_USERNAME")),
+        "password_configured": bool(os.getenv(prefix + "_PASSWORD")),
+        "base_url_configured": bool(os.getenv(prefix + "_BASE_URL")),
+        "headless_configured": bool(os.getenv("PLAYWRIGHT_HEADLESS", "true")),
+    }
+
+
+@app.get("/api/v1/bookmakers", dependencies=[Depends(require_auth)])
+def get_bookmaker_settings() -> dict[str, Any]:
+    with db() as conn:
+        settings = conn.execute("SELECT * FROM bookmaker_settings WHERE id=1").fetchone()
+        profiles = conn.execute(
+            "SELECT provider_id, display_name, base_url, enabled, created_at, updated_at "
+            "FROM bookmaker_profiles ORDER BY display_name"
+        ).fetchall()
+    providers = []
+    for profile in profiles:
+        provider_id = profile["provider_id"]
+        providers.append({
+            **profile,
+            "enabled": bool(profile["enabled"]),
+            "selected": provider_id == settings["active_provider_id"],
+            "adapter_status": "not_implemented",
+            "secrets": _bookmaker_secret_status(provider_id),
+        })
+    return {
+        "active_provider_id": settings["active_provider_id"],
+        "markets_enabled": bool(settings["markets_enabled"]),
+        "scan_interval_minutes": settings["scan_interval_minutes"],
+        "updated_at": settings["updated_at"],
+        "scanning_active": False,
+        "providers": providers,
+        "note": "Provider selection is stored, but collection remains disabled until a compliant, verified read-only adapter exists.",
+    }
+
+
+@app.patch("/api/v1/bookmakers", dependencies=[Depends(require_auth)])
+def patch_bookmaker_settings(payload: BookmakerSettingsPatch) -> dict[str, Any]:
+    values = payload.model_dump(exclude_unset=True)
+    if not values:
+        raise HTTPException(status_code=400, detail="No bookmaker settings supplied")
+    if values.get("markets_enabled") is True:
+        raise HTTPException(
+            status_code=409,
+            detail="Market collection cannot be enabled until a provider adapter and access review are verified.",
+        )
+    if "active_provider_id" in values:
+        with db() as conn:
+            profile = conn.execute(
+                "SELECT enabled FROM bookmaker_profiles WHERE provider_id=?",
+                (values["active_provider_id"],),
+            ).fetchone()
+        if not profile or not profile["enabled"]:
+            raise HTTPException(status_code=422, detail="Selected bookmaker is not registered or is disabled.")
+    assignments = []
+    params: list[Any] = []
+    for key, value in values.items():
+        assignments.append(f"{key}=?")
+        params.append(int(value) if isinstance(value, bool) else value)
+    assignments.append("updated_at=CURRENT_TIMESTAMP")
+    with db() as conn:
+        conn.execute(
+            f"UPDATE bookmaker_settings SET {', '.join(assignments)} WHERE id=1", params
+        )
+    return get_bookmaker_settings()
+
+
+@app.post("/api/v1/bookmakers", status_code=201, dependencies=[Depends(require_auth)])
+def register_bookmaker(payload: BookmakerProfileCreate) -> dict[str, Any]:
+    parsed = urlparse(payload.base_url)
+    if (
+        parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
+        or parsed.query or parsed.fragment or parsed.port not in (None, 443)
+        or parsed.hostname.lower() in {"localhost", "127.0.0.1", "::1"}
+    ):
+        raise HTTPException(status_code=422, detail="Bookmaker URL must be a public HTTPS origin without credentials, query, or custom port.")
+    if payload.provider_id == "betpawa_ug":
+        raise HTTPException(status_code=409, detail="The BetPawa Uganda profile is already registered.")
+    with db() as conn:
+        conn.execute(
+            """INSERT INTO bookmaker_profiles (provider_id, display_name, base_url, enabled)
+               VALUES (?, ?, ?, 1)
+               ON CONFLICT(provider_id) DO UPDATE SET
+                 display_name=excluded.display_name, base_url=excluded.base_url,
+                 enabled=1, updated_at=CURRENT_TIMESTAMP""",
+            (payload.provider_id, payload.display_name.strip(), payload.base_url.rstrip("/")),
+        )
+    return get_bookmaker_settings()
 
 
 @app.post("/api/v1/jobs", status_code=202, dependencies=[Depends(require_auth)])
