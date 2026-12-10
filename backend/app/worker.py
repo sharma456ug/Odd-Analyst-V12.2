@@ -181,8 +181,9 @@ def collect_fixtures() -> dict[str, Any]:
 
 
 if __name__ == "__main__":
-    result = collect_fixtures()
-    print(result)
+    collection_result = collect_fixtures()
+    grading_result = grade_completed_predictions()
+    print({"collection": collection_result, "grading": grading_result})
 
 
 def backfill_completed_history(
