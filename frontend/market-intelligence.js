@@ -35,6 +35,9 @@ export function mountMarketIntelligence({ root, apiFetch }) {
   }
   let currentItems = [];
   let busy = false;
+  let disposed = false;
+  let refreshVersion = 0;
+  const historyVersions = new Map();
 
   const request = async (path) => {
     const response = await apiFetch(path);
@@ -44,6 +47,7 @@ export function mountMarketIntelligence({ root, apiFetch }) {
   };
 
   const render = (data) => {
+    if (disposed) return;
     currentItems = data.items || [];
     const cards = currentItems.map((group, index) => {
       const prices = Object.entries(group.prices || {});
@@ -100,20 +104,29 @@ export function mountMarketIntelligence({ root, apiFetch }) {
   };
 
   const refresh = async () => {
-    if (busy) return;
+    if (busy || disposed) return;
     busy = true;
+    const requestVersion = ++refreshVersion;
     root.innerHTML = "<p>Loading market comparisons…</p>";
     try {
       const data = await request("/api/v1/markets/compare?limit=100");
-      busy = false;
+      if (disposed || requestVersion !== refreshVersion) return;
       render(data);
     } catch (error) {
-      busy = false;
-      root.innerHTML = `<p role="alert">${esc(error.message)}</p>`;
+      if (!disposed && requestVersion === refreshVersion) {
+        root.innerHTML = `<p role="alert">${esc(error.message)}</p>`;
+      }
+    } finally {
+      if (requestVersion === refreshVersion) busy = false;
+      if (!disposed) {
+        const button = root.querySelector("#market-refresh");
+        if (button) button.disabled = false;
+      }
     }
   };
 
   const showHistory = async (index, provider) => {
+    if (disposed) return;
     const group = currentItems[index];
     if (!group) return;
     const eventId = group.prices?.[provider]?.event_id || group.event.event_id;
@@ -127,14 +140,31 @@ export function mountMarketIntelligence({ root, apiFetch }) {
     });
     const target = root.querySelector(`#market-history-${index}`);
     if (!target) return;
+    const historyKey = `${index}:${provider}`;
+    const historyVersion = (historyVersions.get(historyKey) || 0) + 1;
+    historyVersions.set(historyKey, historyVersion);
     target.hidden = false;
     target.innerHTML = "<p>Loading price history…</p>";
     try {
       const data = await request("/api/v1/markets/history?" + query.toString());
-      target.innerHTML = `<h4>${esc(provider)} price movement</h4>${historyChart(data.items || [])}`;
-    } catch (error) { target.innerHTML = `<p role="alert">${esc(error.message)}</p>`; }
+      if (!disposed && historyVersions.get(historyKey) === historyVersion) {
+        target.innerHTML = `<h4>${esc(provider)} price movement</h4>${historyChart(data.items || [])}`;
+      }
+    } catch (error) {
+      if (!disposed && historyVersions.get(historyKey) === historyVersion) {
+        target.innerHTML = `<p role="alert">${esc(error.message)}</p>`;
+      }
+    }
   };
 
   refresh();
-  return { refresh, unmount() { root.replaceChildren(); } };
+  return {
+    refresh,
+    unmount() {
+      disposed = true;
+      refreshVersion += 1;
+      historyVersions.clear();
+      root.replaceChildren();
+    },
+  };
 }
