@@ -138,67 +138,70 @@ def test_market_history_returns_chronological_quotes_for_one_provider():
     assert [quote["decimal_odds"] for quote in quotes] == [2.10, 2.20]
 
 
-
 def test_fixture_intelligence_connects_history_model_and_fresh_bookmaker_market():
     reset_market_data()
-    with db() as conn:
-        conn.execute("DELETE FROM fixtures")
-        for i in range(5):
+    fixture_ids = list(range(990001, 990011))
+    try:
+        with db() as conn:
+            for i in range(5):
+                conn.execute(
+                    """INSERT INTO fixtures
+                       (match_id, competition_code, utc_date, status, home_team, away_team, home_score, away_score)
+                       VALUES (?, 'UGA', ?, 'FINISHED', 'Kampala FC', ?, 2, 0)""",
+                    (fixture_ids[i], f"2026-12-0{i + 1}T15:00:00Z", f"Opponent H{i}"),
+                )
+                conn.execute(
+                    """INSERT INTO fixtures
+                       (match_id, competition_code, utc_date, status, home_team, away_team, home_score, away_score)
+                       VALUES (?, 'UGA', ?, 'FINISHED', ?, 'Entebbe FC', 1, 1)""",
+                    (fixture_ids[5 + i], f"2026-12-0{i + 1}T17:00:00Z", f"Opponent A{i}"),
+                )
             conn.execute(
                 """INSERT INTO fixtures
-                   (match_id, competition_code, utc_date, status, home_team, away_team, home_score, away_score)
-                   VALUES (?, 'UGA', ?, 'FINISHED', 'Kampala FC', ?, 2, 0)""",
-                (1000 + i, f"2026-12-0{i + 1}T15:00:00Z", f"Opponent H{i}"),
+                   (match_id, competition_code, utc_date, status, home_team, away_team)
+                   VALUES (?, 'UGA', '2026-12-12T15:00:00Z', 'SCHEDULED', 'Kampala FC', 'Entebbe FC')""",
+                (fixture_ids[9],),
             )
-            conn.execute(
-                """INSERT INTO fixtures
-                   (match_id, competition_code, utc_date, status, home_team, away_team, home_score, away_score)
-                   VALUES (?, 'UGA', ?, 'FINISHED', ?, 'Entebbe FC', 1, 1)""",
-                (1010 + i, f"2026-12-0{i + 1}T17:00:00Z", f"Opponent A{i}"),
-            )
-        conn.execute(
-            """INSERT INTO fixtures
-               (match_id, competition_code, utc_date, status, home_team, away_team)
-               VALUES (1999, 'UGA', '2026-12-12T15:00:00Z', 'SCHEDULED', 'Kampala FC', 'Entebbe FC')"""
+
+        observed = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+        selections = [
+            ("home", "Kampala FC", 2.0),
+            ("draw", "Draw", 3.5),
+            ("away", "Entebbe FC", 4.0),
+        ]
+        observations = [{
+            "event_id": "ug-fixture-990010",
+            "competition": "UGA",
+            "kickoff_utc": "2026-12-12T15:00:00Z",
+            "home_team": "Kampala FC",
+            "away_team": "Entebbe FC",
+            "event_status": "SCHEDULED",
+            "market_key": "1x2",
+            "market_name": "Full Time Result",
+            "selection_key": key,
+            "selection_name": name,
+            "decimal_odds": odds,
+            "selection_status": "ACTIVE",
+            "observed_at_utc": observed,
+            "source_url": "https://bookmaker.example/event/990010",
+        } for key, name, odds in selections]
+        stored = client.post(
+            "/api/v1/markets/observations",
+            headers=AUTH,
+            json={"provider_id": "betpawa_ug", "observations": observations},
         )
+        assert stored.status_code == 201
 
-    observed = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
-    selections = [
-        ("home", "Kampala FC", 2.0),
-        ("draw", "Draw", 3.5),
-        ("away", "Entebbe FC", 4.0),
-    ]
-    observations = [{
-        "event_id": "ug-fixture-1999",
-        "competition": "UGA",
-        "kickoff_utc": "2026-12-12T15:00:00Z",
-        "home_team": "Kampala FC",
-        "away_team": "Entebbe FC",
-        "event_status": "SCHEDULED",
-        "market_key": "1x2",
-        "market_name": "Full Time Result",
-        "selection_key": key,
-        "selection_name": name,
-        "decimal_odds": odds,
-        "selection_status": "ACTIVE",
-        "observed_at_utc": observed,
-        "source_url": "https://bookmaker.example/event/1999",
-    } for key, name, odds in selections]
-    stored = client.post(
-        "/api/v1/markets/observations",
-        headers=AUTH,
-        json={"provider_id": "betpawa_ug", "observations": observations},
-    )
-    assert stored.status_code == 201
-
-    response = client.get("/api/v1/fixtures/1999/intelligence", headers=AUTH)
-    assert response.status_code == 200
-    body = response.json()
-    assert body["status"] == "analysis_ready"
-    assert body["probability_analysis"]["model"] == "dixon_coles"
-    assert body["market_alignment"]["providers"][0]["status"] == "comparable"
-    assert body["decision_policy"] == "analysis_only_no_automated_bet_decisions"
-
-    with db() as conn:
-        conn.execute("DELETE FROM fixtures")
-        conn.execute("DELETE FROM market_snapshots")
+        response = client.get(
+            f"/api/v1/fixtures/{fixture_ids[9]}/intelligence", headers=AUTH
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["status"] == "analysis_ready"
+        assert body["probability_analysis"]["model"] == "dixon_coles"
+        assert body["market_alignment"]["providers"][0]["status"] == "comparable"
+        assert body["decision_policy"] == "analysis_only_no_automated_bet_decisions"
+    finally:
+        with db() as conn:
+            conn.executemany("DELETE FROM fixtures WHERE match_id=?", [(item,) for item in fixture_ids])
+            conn.execute("DELETE FROM market_snapshots WHERE event_id='ug-fixture-990010'")
