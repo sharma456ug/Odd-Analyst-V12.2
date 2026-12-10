@@ -8,7 +8,7 @@
 
 - Mapping version is returned with every result so historical comparisons remain reproducible.
 - 1X2, BTTS and double-chance selections are validated against their market type.
-- Totals require an explicit numeric line. The line is part of comparison identity: Over 2.5 must never be compared with Over 3.5.
+- Totals require an explicit numeric line. The exact line is encoded in the persisted market key (for example `over_under_2_5`), so Over 2.5 must never be compared with Over 3.5 using the current snapshot schema.
 - A provider adapter must retain the original market and selection labels alongside canonical keys and source provenance.
 - Settlement variants (for example regular time versus extra time, Asian versus European handicap, or different void/push rules) require separate canonical market definitions before comparison.
 - Unknown or ambiguous labels fail closed. Do not infer a market from partial text.
