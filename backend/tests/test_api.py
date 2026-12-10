@@ -152,3 +152,39 @@ def test_partial_turso_credentials_fail_closed(monkeypatch):
     monkeypatch.setattr(main, "TURSO_AUTH_TOKEN", "")
     with pytest.raises(RuntimeError, match="Both TURSO_DATABASE_URL"):
         main._connect()
+
+
+def test_fixture_worker_persists_and_deduplicates_with_mock_provider(monkeypatch):
+    from app import main, worker
+    from datetime import datetime, timezone
+
+    match_id = 7654321
+    fixture = {
+        "id": match_id,
+        "utcDate": datetime.now(timezone.utc).isoformat(),
+        "status": "SCHEDULED",
+        "competition": {"code": "PL"},
+        "homeTeam": {"name": "Mock Home"},
+        "awayTeam": {"name": "Mock Away"},
+        "score": {"fullTime": {"home": None, "away": None}},
+        "lastUpdated": datetime.now(timezone.utc).isoformat(),
+    }
+    with main.db() as conn:
+        conn.execute("UPDATE system_settings SET autopilot_enabled=1 WHERE id=1")
+    monkeypatch.setenv("FOOTBALL_DATA_TOKEN", "offline-test-token")
+    monkeypatch.setattr(worker, "fetch_matches", lambda token, date_from, date_to: [fixture])
+
+    first = worker.collect_fixtures()
+    assert first["status"] == "succeeded"
+    assert first["inserted"] == 1
+
+    second = worker.collect_fixtures()
+    assert second["status"] == "skipped"
+
+    with main.db() as conn:
+        stored = conn.execute(
+            "SELECT home_team, away_team FROM fixtures WHERE match_id=?", (match_id,)
+        ).fetchone()
+        conn.execute("UPDATE system_settings SET autopilot_enabled=0 WHERE id=1")
+    assert stored["home_team"] == "Mock Home"
+    assert stored["away_team"] == "Mock Away"
