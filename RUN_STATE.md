@@ -3,7 +3,7 @@
 Last updated: 2026-12-11  
 Branch: `v12.4-market-intelligence-foundation`  
 Starting HEAD: `6711d654700fe4532bbd80223cbf9eb37356bcf9`  
-Current HEAD at update: `d608c1f5cee58a43db07dbb3cea78b04ebb54d85`
+Implementation HEAD before this status update: `46bdc308241e7d7f402dcafbcd0bd05826db9d42`
 
 ## Operating safety
 - Production worker remains disabled by default.
@@ -112,11 +112,13 @@ Current HEAD at update: `d608c1f5cee58a43db07dbb3cea78b04ebb54d85`
 ## Phase 1 implementation evidence
 - Added `backend/app/incidents.py` with durable incidents, indexed filters, unique idempotency key `job:{job_id}:attempt:{attempt_no}:reason:{reason}`, duplicate occurrence counting, and resolution metadata.
 - Updated `backend/app/main.py` to initialize incident schema and expose authenticated `GET /api/v1/incidents` with `job_id`, `severity`, `status`, newest-first ordering and a 100-row cap.
-- Updated `backend/app/worker.py` to record per-attempt failures, a separate critical retry-exhaustion event, stale-lease recovery, and resolve open job incidents after successful hourly sync/backfill recovery. Error details use the existing secret-redaction helper.
+- Updated `backend/app/worker.py` to record per-attempt failures, a separate critical retry-exhaustion event, stale-lease recovery, and resolve open job incidents after successful hourly sync/backfill recovery. Error details use the existing secret-redaction helper. A static review caught and fixed a retry-path bug: explicitly failed attempts are no longer overwritten with a stale-lease diagnostic when retried.
 - Updated `frontend/sniper-command-centre.js` and `.css` with an incidents panel and severity/status filters. Corrected refresh payload ordering during static review.
+- Existing Playwright tests were not modified. Repository inspection shows the current Playwright provider tests validate provider URL/access policy, not browser rendering of the Command Centre incidents panel; a true panel browser test is not yet present.
 - Extended `backend/tests/test_api.py` for incident API authentication/filtering/deduplication, stale lease, exhaustion, failure/recovery, and cleanup.
 - Relevant implementation commits: `f1e24e3`, `a15fbd1`, `65b8cf5`, `11a4a09`, `844ea9d`, `f77cc15`, `aaec91c`, `f8988d8`, `edb07d6`, `ff2eebf`, `7025fd3`, `ebe05b9`, `d608c1f`.
 - Static source inspection confirms schema initialization, API route, worker call sites, and dashboard endpoint wiring. This is not a substitute for executing the tests.
+- Process deviation: GitHub contents API writes produced separate per-file commits and commit messages did not fully match the requested `phaseN: ... — ... — ...` template. Existing branch history is preserved; future commits will use the requested format rather than rewriting existing history.
 
 ## Decisions and rationale
 - Continue on the existing feature branch to preserve PR #2 and PR #3.
