@@ -725,13 +725,13 @@ def list_job_attempts(job_id: int) -> dict[str, Any]:
 def list_incidents(
     job_id: int | None = None,
     severity: str | None = None,
-    incident_status: str | None = None,
+    status: str | None = None,
     limit: int = 50,
 ) -> dict[str, Any]:
     """List sanitized worker incidents, newest first, with bounded filters."""
     if severity is not None and severity not in {"info", "warning", "error", "critical"}:
         raise HTTPException(status_code=422, detail="Unsupported incident severity")
-    if incident_status is not None and incident_status not in {"open", "resolved"}:
+    if status is not None and status not in {"open", "resolved"}:
         raise HTTPException(status_code=422, detail="Unsupported incident status")
     limit = max(1, min(limit, 100))
     clauses: list[str] = []
@@ -744,9 +744,9 @@ def list_incidents(
     if severity is not None:
         clauses.append("severity=?")
         params.append(severity)
-    if incident_status is not None:
+    if status is not None:
         clauses.append("status=?")
-        params.append(incident_status)
+        params.append(status)
     where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
     with db() as conn:
         rows = conn.execute(
