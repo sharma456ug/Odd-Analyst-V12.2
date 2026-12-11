@@ -16,6 +16,16 @@ JOB_LEASE_MINUTES = 10
 MAX_JOB_ATTEMPTS = 3
 
 
+def _safe_error_detail(exc: Exception) -> str:
+    """Keep diagnostic context while removing configured credentials from errors."""
+    detail = f"{type(exc).__name__}: {str(exc)}"
+    secret_markers = ("TOKEN", "API_KEY", "PASSWORD", "SECRET", "AUTH")
+    for name, value in os.environ.items():
+        if value and len(value) >= 4 and any(marker in name.upper() for marker in secret_markers):
+            detail = detail.replace(value, "[REDACTED]")
+    return detail[:800]
+
+
 def claim_job(conn: Any, job_id: int, detail: str) -> tuple[bool, str | None, int | None]:
     """Claim queued/failed work or reclaim a lease stale for at least 10 minutes."""
     claim = conn.execute(
@@ -236,7 +246,7 @@ def collect_fixtures() -> dict[str, Any]:
             "skipped_at_capacity": skipped_at_capacity,
         }
     except Exception as exc:
-        error_detail = f"{type(exc).__name__}: {str(exc)[:800]}"
+        error_detail = _safe_error_detail(exc)
         with db() as conn:
             conn.execute(
                 """UPDATE job_ledger
@@ -406,7 +416,7 @@ def backfill_completed_history(
             next_date = window_end + timedelta(days=1)
             windows_done += 1
         except Exception as exc:
-            error_detail = f"{type(exc).__name__}: {str(exc)[:800]}"
+            error_detail = _safe_error_detail(exc)
             with db() as conn:
                 conn.execute(
                     "UPDATE job_ledger SET state='failed', updated_at=CURRENT_TIMESTAMP, detail=? WHERE id=?",
