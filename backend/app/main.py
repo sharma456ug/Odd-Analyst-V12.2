@@ -167,6 +167,17 @@ def init_db() -> None:
                 detail TEXT
             )""",
             "CREATE INDEX IF NOT EXISTS idx_job_ledger_created ON job_ledger(created_at)",
+            """CREATE TABLE IF NOT EXISTS job_attempts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                job_id INTEGER NOT NULL,
+                attempt_no INTEGER NOT NULL,
+                state TEXT NOT NULL CHECK (state IN ('running','succeeded','failed')),
+                started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                finished_at TEXT,
+                detail TEXT,
+                UNIQUE(job_id, attempt_no)
+            )""",
+            "CREATE INDEX IF NOT EXISTS idx_job_attempts_job ON job_attempts(job_id, attempt_no)",
             """CREATE TABLE IF NOT EXISTS fixtures (
                 match_id INTEGER PRIMARY KEY,
                 competition_code TEXT,
@@ -675,6 +686,21 @@ def list_jobs(limit: int = 50) -> dict[str, Any]:
             (limit,),
         ).fetchall()
     return {"items": rows}
+
+
+@app.get("/api/v1/jobs/{job_id}/attempts", dependencies=[Depends(require_auth)])
+def list_job_attempts(job_id: int) -> dict[str, Any]:
+    with db() as conn:
+        job = conn.execute("SELECT id FROM job_ledger WHERE id=?", (job_id,)).fetchone()
+        if not job:
+            raise HTTPException(status_code=404, detail="Job not found")
+        rows = conn.execute(
+            """SELECT attempt_no, state, started_at, finished_at, detail
+               FROM job_attempts WHERE job_id=?
+               ORDER BY attempt_no ASC""",
+            (job_id,),
+        ).fetchall()
+    return {"job_id": job_id, "count": len(rows), "items": rows}
 
 
 @app.get("/api/v1/fixtures", dependencies=[Depends(require_auth)])
