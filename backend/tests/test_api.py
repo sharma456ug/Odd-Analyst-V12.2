@@ -514,3 +514,14 @@ def test_worker_retry_preserves_failure_then_records_success(monkeypatch):
     assert "mock provider outage" in attempts[0]["detail"]
     assert attempts[0]["finished_at"] is not None
     assert attempts[1]["finished_at"] is not None
+
+
+def test_worker_error_details_redact_configured_secrets(monkeypatch):
+    from app.worker import _safe_error_detail
+
+    secret = "football-token-do-not-leak"
+    monkeypatch.setenv("FOOTBALL_DATA_TOKEN", secret)
+    detail = _safe_error_detail(RuntimeError(f"request failed with {secret}"))
+    assert secret not in detail
+    assert "[REDACTED]" in detail
+    assert "request failed" in detail
