@@ -1,9 +1,11 @@
 # Sniper Engine V12.4 — Run State
 
 Last updated: 2026-12-11  
+Current phase: Phase 1 — incident integration (implementation authored; verification gate pending).  
 Branch: `v12.4-market-intelligence-foundation`  
 Starting HEAD: `6711d654700fe4532bbd80223cbf9eb37356bcf9`  
-Implementation HEAD before this status update: `46bdc308241e7d7f402dcafbcd0bd05826db9d42`
+Latest code HEAD before this status update: `46bdc308241e7d7f402dcafbcd0bd05826db9d42`  
+Previous run-state commit: `345160e1c80ef839c0c4ae547eaa74ab33617caa`
 
 ## Operating safety
 - Production worker remains disabled by default.
@@ -99,7 +101,7 @@ Implementation HEAD before this status update: `46bdc308241e7d7f402dcafbcd0bd058
 - [ ] Every test row recorded with evidence or explicit HUMAN-ACTION REQUIRED.
 
 ## Failed / unverified gates
-- Phase 1 Gate 1 is NOT PASSED: code and regression tests are present, but no executable test run has been obtained. Local checkout failed because the execution container cannot resolve github.com; the connected GitHub integration exposes repository reads/writes but no workflow-dispatch action. GitHub reports zero workflow runs and zero status checks for the current feature-branch HEAD. Do not label the phase green until CI or a clean local run succeeds.
+- Phase 1 Gate 1 is NOT PASSED: code and regression tests are present, but no executable test run has been obtained. Local checkout failed because the execution container cannot resolve github.com; the connected GitHub integration exposes repository reads/writes but no workflow-dispatch action. GitHub reports zero workflow runs and zero status checks for the current feature-branch HEAD (`345160e1c80ef839c0c4ae547eaa74ab33617caa`). Do not label the phase green until CI or a clean local run succeeds.
 
 ## HUMAN-ACTION REQUIRED
 - Phase 1 verification: run from a clean checkout (or GitHub Actions after workflow access is available): `cd backend && pip install -r requirements.txt && python -m compileall -q app tests && pytest -q && cd ../frontend && node --test tests/*.test.mjs`. Then run the existing browser/Playwright checks using the documented optional browser dependencies. Attach the run URL/output for current HEAD `d608c1f5cee58a43db07dbb3cea78b04ebb54d85`.
