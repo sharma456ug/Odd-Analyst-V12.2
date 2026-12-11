@@ -330,7 +330,7 @@ def backfill_completed_history(
                 )
                 windows_done += 1
                 continue
-            claimed, claim_reason = claim_job(
+            claimed, claim_reason, attempt_no = claim_job(
                 conn, job["id"], f"Backfilling {next_date} through {window_end}"
             )
             if not claimed:
