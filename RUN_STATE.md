@@ -4,14 +4,14 @@ Last updated: 2026-12-11
 Current phase: Phase 1 — incident integration (implementation authored; verification gate pending).  
 Branch: `v12.4-market-intelligence-foundation`  
 Starting HEAD: `6711d654700fe4532bbd80223cbf9eb37356bcf9`  
-Latest code HEAD before this status update: `b1562507411ffa330f6b737f4719e23c96c2d298`  
+Latest code HEAD: `36f43423328bc8d80e9644be9df4975201b565a9`  
 Previous run-state commit: `345160e1c80ef839c0c4ae547eaa74ab33617caa`
 
 ## Operating safety
 - Production worker remains disabled by default.
 - No real-money betting, bet placement, or bookmaker website automation.
 - No OddsRelay trial or trial-triggering request.
-- PR #2 (application) and PR #3 (CI bootstrap) are preserved; neither is merged by this run.
+- PR #2 (application) remains open/draft and unmerged. PR #3 (CI workflow bootstrap only) was squash-merged into `main` as `61a6817b7739470830404f056935eaffa63a6ad3` on 2026-12-11.
 - No production deployment until code/CI and account prerequisites are verified.
 - Production must fail closed without required database/auth configuration; no mock or SQLite fallback.
 
@@ -101,10 +101,10 @@ Previous run-state commit: `345160e1c80ef839c0c4ae547eaa74ab33617caa`
 - [ ] Every test row recorded with evidence or explicit HUMAN-ACTION REQUIRED.
 
 ## Failed / unverified gates
-- Phase 1 Gate 1 is NOT PASSED: code and regression tests are present, but no executable test run has been obtained. Local checkout failed because the execution container cannot resolve github.com; the connected GitHub integration exposes repository reads/writes but no workflow-dispatch action. GitHub reports zero workflow runs and zero status checks for the latest code HEAD (`b1562507411ffa330f6b737f4719e23c96c2d298`). The workflow file now installs Chromium, but no workflow execution is available from the connected GitHub tool. Do not label the phase green until CI or a clean local run succeeds.
+- Phase 1 Gate 1 is NOT PASSED: code and regression tests are present, but no executable test run has been obtained. Local checkout failed because the execution container cannot resolve github.com; the connected GitHub integration exposes repository reads/writes but no workflow-dispatch action. GitHub reports account-level Actions disablement in the repository UI (user-provided screenshot dated 2026-12-11), and the workflow page shows zero runs. The feature branch HEAD is `36f43423328bc8d80e9644be9df4975201b565a9`. The workflow file now installs Chromium, but execution is blocked by the GitHub account restriction; the connected GitHub tool also exposes no workflow-dispatch action. Do not label the phase green until GitHub re-enables Actions and CI passes, or a clean local run succeeds.
 
 ## HUMAN-ACTION REQUIRED
-- Phase 1 execution gate: start Backend CI from GitHub Actions for branch `v12.4-market-intelligence-foundation` (workflow `Backend CI`), or run the exact local commands above. This is required to validate Python, API, worker and Chromium browser integration; the connected environment cannot clone GitHub because DNS/network access is unavailable and exposes no workflow-dispatch action.
+- Phase 1 execution gate: HUMAN ACTION REQUIRED — GitHub displays “GitHub Actions is currently disabled for your account” for `sharma456ug`. Contact GitHub Support / resolve the account restriction before attempting to run Backend CI for `v12.4-market-intelligence-foundation`. After Actions is restored, dispatch `Backend CI` and verify Python, API, worker, frontend and Chromium browser tests. Alternative: run the exact commands from a clean local checkout. The connected environment cannot clone GitHub because DNS/network access is unavailable and exposes no workflow-dispatch action.
 - Phase 1 verification: run from a clean checkout (or GitHub Actions after workflow access is available): `cd backend && pip install -r requirements.txt && python -m compileall -q app tests && pytest -q && cd ../frontend && node --test tests/*.test.mjs`. Then run the existing browser/Playwright checks using the documented optional browser dependencies. Attach the run URL/output for current HEAD `d608c1f5cee58a43db07dbb3cea78b04ebb54d85`.
 - Turso account/database credentials for live Turso verification.
 - football-data.org token for live provider verification.
@@ -112,7 +112,7 @@ Previous run-state commit: `345160e1c80ef839c0c4ae547eaa74ab33617caa`
 - Backend hosting account/environment secrets and domain/origin configuration if not already provisioned.
 - GitHub Actions secret configuration where required.
 
-## Phase 1 implementation evidence
+## Latest CI blocker evidence (2026-12-11)\n- User-provided GitHub Actions page screenshot explicitly states: “GitHub Actions is currently disabled for your account. Please reach out to GitHub Support for assistance.”\n- The Backend CI workflow page reports `0 workflow runs` and “This workflow has no runs yet.” This is an account restriction, not evidence of a workflow YAML failure.\n- Required human action: resolve the Actions disablement with GitHub Support. Do not keep retrying workflow dispatch or modify workflow YAML to work around an account-level restriction.\n- PR #3 workflow bootstrap is merged to `main`; feature branch workflow was also updated. PR #2 remains open/draft and must not be merged until verification and review gates are satisfied.\n\n## Phase 1 implementation evidence
 - Added `backend/app/incidents.py` with durable incidents, indexed filters, unique idempotency key `job:{job_id}:attempt:{attempt_no}:reason:{reason}`, duplicate occurrence counting, and resolution metadata.
 - Updated `backend/app/main.py` to initialize incident schema and expose authenticated `GET /api/v1/incidents` with `job_id`, `severity`, `status`, newest-first ordering and a 100-row cap.
 - Updated `backend/app/worker.py` to record per-attempt failures, a separate critical retry-exhaustion event, stale-lease recovery, and resolve open job incidents after successful hourly sync/backfill recovery. Error details use the existing secret-redaction helper. A static review caught and fixed a retry-path bug: explicitly failed attempts are no longer overwritten with a stale-lease diagnostic when retried.
