@@ -21,3 +21,15 @@
 .sniper-provider-alignment article{display:grid;gap:.4rem}
 .sniper-analysis-note{font-size:.85rem;opacity:.7}
 @media(max-width:600px){.sniper-readiness{display:grid}.sniper-health-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+#sniper-job-history-module>p{font-size:.88rem;opacity:.72}
+#sniper-job-select{width:100%;max-width:100%;margin:.35rem 0 1rem;padding:.65rem;border:1px solid #64748b;border-radius:.55rem;background:var(--sniper-panel,rgba(15,23,42,.7));color:inherit}
+#sniper-job-attempt-history{display:grid;gap:.65rem}
+.sniper-job-attempt{display:grid;gap:.35rem;padding:.85rem;border:1px solid #64748b44;border-radius:.7rem;min-width:0}
+.sniper-job-attempt p{margin:0;font-size:.83rem;overflow-wrap:anywhere}
+.sniper-job-attempt-heading{display:flex;align-items:center;justify-content:space-between;gap:.75rem}
+.sniper-job-state{font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;padding:.2rem .5rem;border-radius:999px;border:1px solid #64748b66}
+.sniper-job-state.state-running{color:#fbbf24}
+.sniper-job-state.state-succeeded{color:#4ade80}
+.sniper-job-state.state-failed{color:#f87171}
+.sniper-job-attempt-detail{white-space:pre-wrap;overflow-wrap:anywhere}
