@@ -129,3 +129,13 @@ Previous run-state commit: `345160e1c80ef839c0c4ae547eaa74ab33617caa`
 - Use recorded fixtures and deterministic test doubles only in tests; production provider selection must fail closed rather than silently selecting a stub.
 - Keep worker disabled for initial deployment and all live tests until a controlled run is explicitly configured.
 - Do not merge or deploy as a side effect of this engineering run.
+
+## Independent CI recovery (2026-12-11)
+- Added .circleci/config.yml on the feature branch in commit 9210e91167b215cb49b8c8ee7db3220181b2b709.
+- The CircleCI configuration runs backend compileall + pytest (including Playwright Chromium installation) and the existing Node frontend test suite as separate jobs. The file was fetched back from GitHub and its content/branch verified.
+- This is configuration-only verification. No CircleCI organization/project is connected and no CircleCI pipeline has run yet. Do not mark tests green.
+- CircleCI is the preferred independent CI fallback because its Free plan currently advertises $0/month, no credit card required, and 6,000 build minutes/month; usage and seat limits must still be monitored.
+- HUMAN ACTION REQUIRED: open https://circleci.com/signup/ and sign up using the GitHub-compatible flow; create/select an organization; authorize access only to sharma456ug/Odd-Analyst-V12.2; add the existing project using the checked-in .circleci/config.yml; then trigger a pipeline for v12.4-market-intelligence-foundation. No provider secrets are currently required by these offline/unit CI jobs.
+- GitLab CI for an external GitHub repository is not the preferred fallback because the documented external-repository integration is Premium/Ultimate tier. A self-hosted GitHub Actions runner is not a workaround for an account-level Actions disablement because GitHub still controls orchestration/dispatch. CircleCI is independent of that orchestration restriction.
+- GitHub Support remains the separate path to restore the native GitHub Actions workflow.
+- Latest feature branch commit after fallback CI config: 9210e91167b215cb49b8c8ee7db3220181b2b709.
