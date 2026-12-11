@@ -24,6 +24,7 @@ export function mountSniperCommandCentre({ root, apiFetch }) {
   let marketPanel = null;
   let selectedJob = null;
   let jobRequestVersion = 0;
+  let incidentRequestVersion = 0;
 
   const request = async (path) => {
     const response = await apiFetch(path);
@@ -97,7 +98,37 @@ export function mountSniperCommandCentre({ root, apiFetch }) {
     }
   };
 
-  const render = ({ status, summary, performance, readiness, fixtureData, jobData }) => {
+  const loadIncidents = async () => {
+    const target = root.querySelector("#sniper-incidents-list");
+    if (!target) return;
+    const requestVersion = ++incidentRequestVersion;
+    const severity = root.querySelector("#sniper-incident-severity")?.value || "";
+    const status = root.querySelector("#sniper-incident-status")?.value || "";
+    const params = new URLSearchParams({ limit: "100" });
+    if (severity) params.set("severity", severity);
+    if (status) params.set("status", status);
+    target.textContent = "Loading incidents…";
+    try {
+      const data = await request(`/api/v1/incidents?${params.toString()}`);
+      if (disposed || requestVersion !== incidentRequestVersion) return;
+      target.innerHTML = data.items?.length ? data.items.map((incident) => `
+        <article class="sniper-incident severity-${esc(incident.severity)} status-${esc(incident.status)}">
+          <div class="sniper-incident-heading">
+            <strong>${esc(incident.summary)}</strong>
+            <span class="sniper-incident-badge">${esc(incident.severity)} · ${esc(incident.status)}</span>
+          </div>
+          <p>Job #${esc(incident.job_id)} · Attempt ${esc(incident.attempt_no)} · ${esc(incident.reason)}</p>
+          <p>Created: ${esc(incident.created_at)} · Last seen: ${esc(incident.last_seen_at)}</p>
+          <p>Occurrences: ${esc(incident.occurrence_count)}</p>
+          <p class="sniper-incident-detail">${esc(incident.detail || "No diagnostic detail recorded.")}</p>
+          ${incident.resolution_detail ? `<p class="sniper-incident-resolution">Resolution: ${esc(incident.resolution_detail)}</p>` : ""}
+        </article>`).join("") : "<p>No incidents match the selected filters.</p>";
+    } catch (error) {
+      if (!disposed && requestVersion === incidentRequestVersion) target.textContent = error.message;
+    }
+  };
+
+  const render = ({ status, summary, performance, readiness, fixtureData, jobData, incidentData }) => {
     fixtureRequestVersion += 1;
     fixtures = fixtureData.items || [];
     const hasPreviousSelection = fixtures.some((f) => String(f.match_id) === String(selectedFixture));
@@ -138,6 +169,22 @@ export function mountSniperCommandCentre({ root, apiFetch }) {
           <select id="sniper-fixture-select">${options || '<option value="">No upcoming fixtures stored</option>'}</select>
           <div id="sniper-fixture-analysis" aria-live="polite">Select a fixture to inspect its model and market alignment.</div>
         </section>
+        <section class="sniper-module" id="sniper-incidents-module">
+          <h2>Worker incidents</h2>
+          <p>Sanitized worker failures, expired leases, retry exhaustion and recovery history.</p>
+          <div class="sniper-incident-filters">
+            <label for="sniper-incident-severity">Severity</label>
+            <select id="sniper-incident-severity">
+              <option value="">All severities</option><option value="critical">Critical</option>
+              <option value="error">Error</option><option value="warning">Warning</option><option value="info">Info</option>
+            </select>
+            <label for="sniper-incident-status">Status</label>
+            <select id="sniper-incident-status">
+              <option value="">All statuses</option><option value="open">Open</option><option value="resolved">Resolved</option>
+            </select>
+          </div>
+          <div id="sniper-incidents-list" aria-live="polite">Loading incidents…</div>
+        </section>
         <section class="sniper-module" id="sniper-job-history-module">
           <h2>Worker job history</h2>
           <p>Inspect individual execution attempts, including recovered leases and previous failures.</p>
@@ -150,6 +197,21 @@ export function mountSniperCommandCentre({ root, apiFetch }) {
       </main>`;
 
     root.querySelector("#sniper-refresh")?.addEventListener("click", refresh);
+    root.querySelector("#sniper-incident-severity")?.addEventListener("change", loadIncidents);
+    root.querySelector("#sniper-incident-status")?.addEventListener("change", loadIncidents);
+    const incidentTarget = root.querySelector("#sniper-incidents-list");
+    if (incidentTarget && incidentData) {
+      incidentTarget.innerHTML = incidentData.items?.length ? incidentData.items.map((incident) => `
+        <article class="sniper-incident severity-${esc(incident.severity)} status-${esc(incident.status)}">
+          <div class="sniper-incident-heading"><strong>${esc(incident.summary)}</strong>
+            <span class="sniper-incident-badge">${esc(incident.severity)} · ${esc(incident.status)}</span></div>
+          <p>Job #${esc(incident.job_id)} · Attempt ${esc(incident.attempt_no)} · ${esc(incident.reason)}</p>
+          <p>Created: ${esc(incident.created_at)} · Last seen: ${esc(incident.last_seen_at)}</p>
+          <p>Occurrences: ${esc(incident.occurrence_count)}</p>
+          <p class="sniper-incident-detail">${esc(incident.detail || "No diagnostic detail recorded.")}</p>
+          ${incident.resolution_detail ? `<p class="sniper-incident-resolution">Resolution: ${esc(incident.resolution_detail)}</p>` : ""}
+        </article>`).join("") : "<p>No incidents have been recorded.</p>";
+    }
     const jobSelector = root.querySelector("#sniper-job-select");
     if (jobSelector && jobs.length) {
       jobSelector.value = selectedJob;
@@ -187,12 +249,13 @@ export function mountSniperCommandCentre({ root, apiFetch }) {
     const refreshButton = root.querySelector("#sniper-refresh");
     if (refreshButton) refreshButton.disabled = true;
     try {
-      const [status, summary, performance, readiness, jobData, fixtureData] = await Promise.all([
+      const [status, summary, performance, readiness, jobData, fixtureData, incidentData] = await Promise.all([
         request("/api/v1/status"),
         request("/api/v1/summary"),
         request("/api/v1/performance"),
         request("/api/v1/readiness"),
         request("/api/v1/jobs?limit=30"),
+        request("/api/v1/incidents?limit=100"),
         Promise.all([
           request("/api/v1/fixtures?match_status=SCHEDULED&limit=125"),
           request("/api/v1/fixtures?match_status=TIMED&limit=125"),
@@ -204,7 +267,7 @@ export function mountSniperCommandCentre({ root, apiFetch }) {
         })),
       ]);
       if (!disposed && requestVersion === refreshRequestVersion) {
-        render({ status, summary, performance, readiness, fixtureData, jobData });
+        render({ status, summary, performance, readiness, fixtureData, jobData, incidentData });
       }
     } catch (error) {
       if (!disposed && requestVersion === refreshRequestVersion) {
@@ -227,6 +290,7 @@ export function mountSniperCommandCentre({ root, apiFetch }) {
       refreshRequestVersion += 1;
       fixtureRequestVersion += 1;
       jobRequestVersion += 1;
+      incidentRequestVersion += 1;
       settingsPanel?.unmount();
       marketPanel?.unmount();
       root.replaceChildren();
