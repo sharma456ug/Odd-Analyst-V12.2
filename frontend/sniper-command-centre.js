@@ -22,6 +22,8 @@ export function mountSniperCommandCentre({ root, apiFetch }) {
   let refreshInFlight = false;
   let settingsPanel = null;
   let marketPanel = null;
+  let selectedJob = null;
+  let jobRequestVersion = 0;
 
   const request = async (path) => {
     const response = await apiFetch(path);
@@ -72,7 +74,30 @@ export function mountSniperCommandCentre({ root, apiFetch }) {
     }
   };
 
-  const render = ({ status, summary, performance, readiness, fixtureData }) => {
+  const loadJobAttempts = async (jobId) => {
+    const target = root.querySelector("#sniper-job-attempt-history");
+    if (!target || !jobId) return;
+    const requestVersion = ++jobRequestVersion;
+    target.textContent = "Loading attempt history…";
+    try {
+      const data = await request(`/api/v1/jobs/${encodeURIComponent(jobId)}/attempts`);
+      if (disposed || requestVersion !== jobRequestVersion || String(selectedJob) !== String(jobId)) return;
+      target.innerHTML = data.items?.length ? data.items.map((attempt) => `
+        <article class="sniper-job-attempt">
+          <div class="sniper-job-attempt-heading">
+            <strong>Attempt ${esc(attempt.attempt_no)}</strong>
+            <span class="sniper-job-state state-${esc(attempt.state)}">${esc(attempt.state)}</span>
+          </div>
+          <p>Started: ${esc(attempt.started_at || "—")}</p>
+          <p>Finished: ${esc(attempt.finished_at || "Still running")}</p>
+          <p class="sniper-job-attempt-detail">${esc(attempt.detail || "No diagnostic detail recorded.")}</p>
+        </article>`).join("") : "<p>No attempts have been recorded for this job yet.</p>";
+    } catch (error) {
+      if (!disposed && requestVersion === jobRequestVersion) target.textContent = error.message;
+    }
+  };
+
+  const render = ({ status, summary, performance, readiness, fixtureData, jobData }) => {
     fixtureRequestVersion += 1;
     fixtures = fixtureData.items || [];
     const hasPreviousSelection = fixtures.some((f) => String(f.match_id) === String(selectedFixture));
@@ -81,6 +106,12 @@ export function mountSniperCommandCentre({ root, apiFetch }) {
       <option value="${esc(f.match_id)}">
         ${esc(f.home_team)} vs ${esc(f.away_team)} · ${esc(f.utc_date)}
       </option>`).join("");
+    const jobs = jobData.items || [];
+    const hasSelectedJob = jobs.some((job) => String(job.id) === String(selectedJob));
+    selectedJob = hasSelectedJob ? String(selectedJob) : (jobs[0] ? String(jobs[0].id) : null);
+    const jobOptions = jobs.map((job) => `
+      <option value="${esc(job.id)}">#${esc(job.id)} · ${esc(job.job_type)} · ${esc(job.state)} · ${esc(job.created_at)}</option>
+    `).join("");
     root.innerHTML = `
       <main class="sniper-command-centre">
         <header class="sniper-cc-header">
@@ -107,11 +138,29 @@ export function mountSniperCommandCentre({ root, apiFetch }) {
           <select id="sniper-fixture-select">${options || '<option value="">No upcoming fixtures stored</option>'}</select>
           <div id="sniper-fixture-analysis" aria-live="polite">Select a fixture to inspect its model and market alignment.</div>
         </section>
+        <section class="sniper-module" id="sniper-job-history-module">
+          <h2>Worker job history</h2>
+          <p>Inspect individual execution attempts, including recovered leases and previous failures.</p>
+          <label for="sniper-job-select">Recent jobs</label>
+          <select id="sniper-job-select">${jobOptions || '<option value="">No worker jobs recorded</option>'}</select>
+          <div id="sniper-job-attempt-history" aria-live="polite">Select a job to inspect its attempts.</div>
+        </section>
         <section class="sniper-module"><div id="sniper-bookmaker-settings"></div></section>
         <section class="sniper-module"><div id="sniper-market-intelligence"></div></section>
       </main>`;
 
     root.querySelector("#sniper-refresh")?.addEventListener("click", refresh);
+    const jobSelector = root.querySelector("#sniper-job-select");
+    if (jobSelector && jobs.length) {
+      jobSelector.value = selectedJob;
+      jobSelector.addEventListener("change", () => {
+        selectedJob = jobSelector.value;
+        loadJobAttempts(selectedJob);
+      });
+      loadJobAttempts(selectedJob);
+    } else {
+      jobRequestVersion += 1;
+    }
     const selector = root.querySelector("#sniper-fixture-select");
     if (selector && fixtures.length) {
       selector.value = selectedFixture;
@@ -138,11 +187,12 @@ export function mountSniperCommandCentre({ root, apiFetch }) {
     const refreshButton = root.querySelector("#sniper-refresh");
     if (refreshButton) refreshButton.disabled = true;
     try {
-      const [status, summary, performance, readiness, fixtureData] = await Promise.all([
+      const [status, summary, performance, readiness, jobData, fixtureData] = await Promise.all([
         request("/api/v1/status"),
         request("/api/v1/summary"),
         request("/api/v1/performance"),
         request("/api/v1/readiness"),
+        request("/api/v1/jobs?limit=30"),
         Promise.all([
           request("/api/v1/fixtures?match_status=SCHEDULED&limit=125"),
           request("/api/v1/fixtures?match_status=TIMED&limit=125"),
@@ -154,7 +204,7 @@ export function mountSniperCommandCentre({ root, apiFetch }) {
         })),
       ]);
       if (!disposed && requestVersion === refreshRequestVersion) {
-        render({ status, summary, performance, readiness, fixtureData });
+        render({ status, summary, performance, readiness, fixtureData, jobData });
       }
     } catch (error) {
       if (!disposed && requestVersion === refreshRequestVersion) {
@@ -176,6 +226,7 @@ export function mountSniperCommandCentre({ root, apiFetch }) {
       disposed = true;
       refreshRequestVersion += 1;
       fixtureRequestVersion += 1;
+      jobRequestVersion += 1;
       settingsPanel?.unmount();
       marketPanel?.unmount();
       root.replaceChildren();
