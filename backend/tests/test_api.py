@@ -640,3 +640,48 @@ def test_stale_lease_and_retry_exhaustion_create_linked_incidents():
         conn.execute("DELETE FROM incidents WHERE job_id IN (?, ?)", (stale["id"], exhausted["id"]))
         conn.execute("DELETE FROM job_attempts WHERE job_id IN (?, ?)", (stale["id"], exhausted["id"]))
         conn.execute("DELETE FROM job_ledger WHERE id IN (?, ?)", (stale["id"], exhausted["id"]))
+
+
+def test_worker_failure_incident_is_resolved_after_successful_retry(monkeypatch):
+    from app import main, worker
+    from datetime import datetime, timezone
+
+    class FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2030, 1, 2, 12, 0, tzinfo=timezone.utc)
+
+    monkeypatch.setattr(worker, "datetime", FixedDateTime)
+    monkeypatch.setattr(worker, "WORKER_ENABLED", True)
+    monkeypatch.setenv("FOOTBALL_DATA_TOKEN", "offline-test-token")
+    with main.db() as conn:
+        conn.execute("UPDATE system_settings SET autopilot_enabled=1 WHERE id=1")
+
+    monkeypatch.setattr(
+        worker, "fetch_matches",
+        lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("controlled provider failure")),
+    )
+    with pytest.raises(RuntimeError, match="controlled provider failure"):
+        worker.collect_fixtures()
+
+    monkeypatch.setattr(worker, "fetch_matches", lambda *args, **kwargs: [])
+    assert worker.collect_fixtures()["status"] == "succeeded"
+
+    with main.db() as conn:
+        job = conn.execute(
+            "SELECT id FROM job_ledger WHERE idempotency_key='fixture-sync:2030010212'"
+        ).fetchone()
+        incident = conn.execute(
+            """SELECT job_id, attempt_no, reason, severity, status, resolution_detail
+               FROM incidents WHERE job_id=?""", (job["id"],)
+        ).fetchone()
+        assert incident["job_id"] == job["id"]
+        assert incident["attempt_no"] == 1
+        assert incident["reason"] == "worker_execution_failed"
+        assert incident["severity"] == "error"
+        assert incident["status"] == "resolved"
+        assert "completed successfully" in incident["resolution_detail"]
+        conn.execute("DELETE FROM incidents WHERE job_id=?", (job["id"],))
+        conn.execute("DELETE FROM job_attempts WHERE job_id=?", (job["id"],))
+        conn.execute("DELETE FROM job_ledger WHERE id=?", (job["id"],))
+        conn.execute("UPDATE system_settings SET autopilot_enabled=0 WHERE id=1")
