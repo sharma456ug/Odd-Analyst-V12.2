@@ -1,0 +1,42 @@
+version: 2.1
+
+jobs:
+  backend-tests:
+    docker:
+      - image: cimg/python:3.12
+    working_directory: ~/project
+    steps:
+      - checkout
+      - run:
+          name: Install backend and browser test dependencies
+          command: |
+            python -m pip install --upgrade pip
+            pip install -r backend/requirements.txt
+            pip install -r backend/requirements-browser.txt
+      - run:
+          name: Install Chromium for Playwright
+          command: python -m playwright install --with-deps chromium
+      - run:
+          name: Compile backend
+          command: python -m compileall -q backend/app backend/tests
+      - run:
+          name: Run backend and Playwright tests
+          command: |
+            cd backend
+            pytest -q
+
+  frontend-tests:
+    docker:
+      - image: cimg/node:22.13
+    working_directory: ~/project
+    steps:
+      - checkout
+      - run:
+          name: Run frontend tests
+          command: node --test frontend/tests/*.test.mjs
+
+workflows:
+  sniper-engine-ci:
+    jobs:
+      - backend-tests
+      - frontend-tests
