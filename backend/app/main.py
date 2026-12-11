@@ -695,8 +695,10 @@ def list_jobs(limit: int = 50) -> dict[str, Any]:
     limit = max(1, min(limit, 100))
     with db() as conn:
         rows = conn.execute(
-            "SELECT id, idempotency_key, job_type, state, created_at, updated_at "
-            "FROM job_ledger ORDER BY id DESC LIMIT ?",
+            """SELECT j.id, j.idempotency_key, j.job_type, j.state,
+                      j.created_at, j.updated_at,
+                      (SELECT COUNT(*) FROM job_attempts a WHERE a.job_id=j.id) AS attempt_count
+               FROM job_ledger j ORDER BY j.id DESC LIMIT ?""",
             (limit,),
         ).fetchall()
     return {"items": rows}
