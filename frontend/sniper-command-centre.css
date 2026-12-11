@@ -33,3 +33,18 @@
 .sniper-job-state.state-succeeded{color:#4ade80}
 .sniper-job-state.state-failed{color:#f87171}
 .sniper-job-attempt-detail{white-space:pre-wrap;overflow-wrap:anywhere}
+
+#sniper-incidents-list{display:grid;gap:.7rem}
+.sniper-incident-filters{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap;margin:.6rem 0 1rem}
+.sniper-incident-filters label{display:inline;margin:0;font-size:.85rem}
+.sniper-incident-filters select{padding:.5rem;border:1px solid #64748b;border-radius:.5rem;background:var(--sniper-panel,rgba(15,23,42,.7));color:inherit}
+.sniper-incident{display:grid;gap:.35rem;padding:.85rem;border:1px solid #64748b55;border-left-width:4px;border-radius:.7rem;min-width:0}
+.sniper-incident.severity-critical{border-left-color:#f87171}
+.sniper-incident.severity-error{border-left-color:#fb923c}
+.sniper-incident.severity-warning{border-left-color:#fbbf24}
+.sniper-incident.severity-info{border-left-color:#38bdf8}
+.sniper-incident-heading{display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap}
+.sniper-incident-badge{font-size:.72rem;text-transform:uppercase;letter-spacing:.05em;opacity:.85}
+.sniper-incident p{margin:0;font-size:.83rem;overflow-wrap:anywhere}
+.sniper-incident-detail{white-space:pre-wrap}
+.sniper-incident-resolution{color:#4ade80}
