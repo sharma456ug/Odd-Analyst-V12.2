@@ -7,6 +7,7 @@ from typing import Any
 import httpx
 
 from app.main import WORKER_ENABLED, db, init_db
+from app.incidents import record_incident, resolve_job_incidents
 
 API_ROOT = "https://api.football-data.org/v4"
 MAX_FIXTURES = max(100, min(int(os.getenv("SNIPER_MAX_FIXTURES", "25000")), 100000))
@@ -28,6 +29,13 @@ def _safe_error_detail(exc: Exception) -> str:
 
 def claim_job(conn: Any, job_id: int, detail: str) -> tuple[bool, str | None, int | None]:
     """Claim queued/failed work or reclaim a lease stale for at least 10 minutes."""
+    prior = conn.execute(
+        """SELECT state, attempts, CASE WHEN state='running' AND updated_at <= datetime('now', ?)
+                   THEN 1 ELSE 0 END AS stale_lease
+           FROM job_ledger WHERE id=?""",
+        (f"-{JOB_LEASE_MINUTES} minutes", job_id),
+    ).fetchone()
+    stale_lease = bool(prior and prior["stale_lease"])
     claim = conn.execute(
         """UPDATE job_ledger
            SET state='running', attempts=attempts+1,
@@ -51,6 +59,13 @@ def claim_job(conn: Any, job_id: int, detail: str) -> tuple[bool, str | None, in
                WHERE job_id=? AND attempt_no=? AND state='running'""",
             (job_id, attempt_no - 1),
         )
+        if stale_lease:
+            record_incident(
+                conn, job_id=job_id, attempt_no=attempt_no - 1,
+                reason="stale_lease_recovered", severity="warning",
+                summary="Worker recovered an expired execution lease",
+                detail="A previous running attempt exceeded the 10-minute lease and was reclaimed.",
+            )
         conn.execute(
             """INSERT INTO job_attempts (job_id, attempt_no, state, detail)
                VALUES (?, ?, 'running', ?)""",
@@ -75,6 +90,12 @@ def claim_job(conn: Any, job_id: int, detail: str) -> tuple[bool, str | None, in
                SET state='failed', finished_at=CURRENT_TIMESTAMP, detail=?
                WHERE job_id=? AND attempt_no=? AND state='running'""",
             (exhausted_detail, job_id, current["attempts"]),
+        )
+        record_incident(
+            conn, job_id=job_id, attempt_no=current["attempts"],
+            reason="retry_exhausted", severity="critical",
+            summary="Worker job exhausted its three execution attempts",
+            detail=exhausted_detail,
         )
         return False, "maximum worker attempts exhausted", None
     return False, "job is already claimed or its lease has not expired", None
@@ -233,6 +254,7 @@ def collect_fixtures() -> dict[str, Any]:
                  f"updated={updated} skipped_capacity={skipped_at_capacity}"[:800],
                  job["id"], attempt_no),
             )
+            resolve_job_incidents(conn, job["id"], "A subsequent worker attempt completed successfully.")
 
         return {
             "status": "succeeded",
@@ -259,6 +281,13 @@ def collect_fixtures() -> dict[str, Any]:
                    SET state='failed', finished_at=CURRENT_TIMESTAMP, detail=?
                    WHERE job_id=? AND attempt_no=? AND state='running'""",
                 (error_detail, job["id"], attempt_no),
+            )
+            record_incident(
+                conn, job_id=job["id"], attempt_no=attempt_no,
+                reason="retry_exhausted" if attempt_no >= MAX_JOB_ATTEMPTS else "worker_execution_failed",
+                severity="critical" if attempt_no >= MAX_JOB_ATTEMPTS else "error",
+                summary="Worker job exhausted retries" if attempt_no >= MAX_JOB_ATTEMPTS else "Worker execution failed",
+                detail=error_detail,
             )
         raise
 
@@ -409,6 +438,7 @@ def backfill_completed_history(
                      f"updated={updated} skipped_capacity={skipped}"[:800],
                      job["id"], attempt_no),
                 )
+                resolve_job_incidents(conn, job["id"], "A subsequent backfill attempt completed successfully.")
             total_fetched += len(matches)
             total_inserted += inserted
             total_updated += updated
@@ -427,6 +457,13 @@ def backfill_completed_history(
                        SET state='failed', finished_at=CURRENT_TIMESTAMP, detail=?
                        WHERE job_id=? AND attempt_no=? AND state='running'""",
                     (error_detail, job["id"], attempt_no),
+                )
+                record_incident(
+                    conn, job_id=job["id"], attempt_no=attempt_no,
+                    reason="retry_exhausted" if attempt_no >= MAX_JOB_ATTEMPTS else "worker_execution_failed",
+                    severity="critical" if attempt_no >= MAX_JOB_ATTEMPTS else "error",
+                    summary="Backfill job exhausted retries" if attempt_no >= MAX_JOB_ATTEMPTS else "Backfill execution failed",
+                    detail=error_detail,
                 )
             raise
 
