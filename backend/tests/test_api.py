@@ -537,3 +537,106 @@ def test_worker_error_details_redact_configured_secrets(monkeypatch):
     assert secret not in detail
     assert "[REDACTED]" in detail
     assert "request failed" in detail
+
+
+def test_incidents_api_auth_filters_ordering_and_deduplication(client):
+    from app import main
+    from app.incidents import record_incident
+
+    with main.db() as conn:
+        conn.execute(
+            """INSERT INTO job_ledger (idempotency_key, job_type, state)
+               VALUES ('incident-api-test', 'collect_fixtures', 'failed')"""
+        )
+        job = conn.execute(
+            "SELECT id FROM job_ledger WHERE idempotency_key='incident-api-test'"
+        ).fetchone()
+        for _ in range(2):
+            record_incident(
+                conn, job_id=job["id"], attempt_no=1, reason="worker_execution_failed",
+                severity="error", summary="Test worker failure", detail="sanitized test detail",
+            )
+        record_incident(
+            conn, job_id=job["id"], attempt_no=2, reason="retry_exhausted",
+            severity="critical", summary="Retries exhausted", detail="test",
+        )
+
+    assert client.get("/api/v1/incidents").status_code == 401
+    response = client.get(
+        f"/api/v1/incidents?job_id={job['id']}&severity=critical&status=open&limit=500",
+        headers=AUTH,
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["count"] == 1
+    assert body["items"][0]["reason"] == "retry_exhausted"
+    assert body["items"][0]["job_id"] == job["id"]
+    assert body["items"][0]["attempt_no"] == 2
+
+    all_items = client.get(f"/api/v1/incidents?job_id={job['id']}&limit=100", headers=AUTH)
+    assert all_items.status_code == 200
+    assert [item["attempt_no"] for item in all_items.json()["items"]] == [2, 1]
+    assert all_items.json()["items"][1]["occurrence_count"] == 2
+    assert client.get("/api/v1/incidents?severity=bogus", headers=AUTH).status_code == 422
+    assert client.get("/api/v1/incidents?status=bogus", headers=AUTH).status_code == 422
+
+    with main.db() as conn:
+        conn.execute("DELETE FROM incidents WHERE job_id=?", (job["id"],))
+        conn.execute("DELETE FROM job_ledger WHERE id=?", (job["id"],))
+
+
+def test_stale_lease_and_retry_exhaustion_create_linked_incidents():
+    from app import main, worker
+
+    with main.db() as conn:
+        conn.execute(
+            """INSERT INTO job_ledger
+               (idempotency_key, job_type, state, attempts, updated_at)
+               VALUES ('incident-stale-test', 'collect_fixtures', 'running', 1,
+                       datetime('now', '-11 minutes'))"""
+        )
+        stale = conn.execute(
+            "SELECT id FROM job_ledger WHERE idempotency_key='incident-stale-test'"
+        ).fetchone()
+        conn.execute(
+            """INSERT INTO job_attempts (job_id, attempt_no, state, detail)
+               VALUES (?, 1, 'running', 'stale')""", (stale["id"],)
+        )
+        claimed, reason, attempt = worker.claim_job(conn, stale["id"], "reclaimed")
+        assert claimed and reason is None and attempt == 2
+        stale_incident = conn.execute(
+            "SELECT job_id, attempt_no, reason, status FROM incidents WHERE job_id=?",
+            (stale["id"],),
+        ).fetchone()
+        assert stale_incident["job_id"] == stale["id"]
+        assert stale_incident["attempt_no"] == 1
+        assert stale_incident["reason"] == "stale_lease_recovered"
+        assert stale_incident["status"] == "open"
+
+        conn.execute(
+            """INSERT INTO job_ledger
+               (idempotency_key, job_type, state, attempts, updated_at)
+               VALUES ('incident-exhausted-test', 'collect_fixtures', 'running', 3,
+                       datetime('now', '-11 minutes'))"""
+        )
+        exhausted = conn.execute(
+            "SELECT id FROM job_ledger WHERE idempotency_key='incident-exhausted-test'"
+        ).fetchone()
+        conn.execute(
+            """INSERT INTO job_attempts (job_id, attempt_no, state, detail)
+               VALUES (?, 3, 'running', 'third attempt')""", (exhausted["id"],)
+        )
+        claimed, reason, attempt = worker.claim_job(conn, exhausted["id"], "must not claim")
+        assert not claimed and reason == "maximum worker attempts exhausted"
+        exhausted_incident = conn.execute(
+            "SELECT job_id, attempt_no, reason, severity FROM incidents WHERE job_id=?",
+            (exhausted["id"],),
+        ).fetchone()
+        assert exhausted_incident["job_id"] == exhausted["id"]
+        assert exhausted_incident["attempt_no"] == 3
+        assert exhausted_incident["reason"] == "retry_exhausted"
+        assert exhausted_incident["severity"] == "critical"
+
+        conn.execute("DELETE FROM incidents WHERE job_id IN (?, ?)", (stale["id"], exhausted["id"]))
+        conn.execute("DELETE FROM job_attempts WHERE job_id IN (?, ?)", (stale["id"], exhausted["id"]))
+        conn.execute("DELETE FROM job_ledger WHERE id IN (?, ?)", (stale["id"], exhausted["id"]))
