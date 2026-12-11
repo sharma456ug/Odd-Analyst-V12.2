@@ -54,17 +54,14 @@ def record_incident(
         raise ValueError("Incident reason must contain 1–80 characters")
     key = f"job:{int(job_id)}:attempt:{int(attempt_no)}:reason:{reason}"
     conn.execute(
-        """INSERT OR IGNORE INTO incidents
+        """INSERT INTO incidents
            (idempotency_key, job_id, attempt_no, reason, severity, summary, detail)
-           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+           VALUES (?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(idempotency_key) DO UPDATE SET
+               occurrence_count=incidents.occurrence_count+1,
+               last_seen_at=CURRENT_TIMESTAMP,
+               detail=CASE WHEN excluded.detail <> '' THEN excluded.detail ELSE incidents.detail END""",
         (key, int(job_id), int(attempt_no), reason, severity, summary[:180], detail[:800]),
-    )
-    conn.execute(
-        """UPDATE incidents
-           SET occurrence_count=occurrence_count+1, last_seen_at=CURRENT_TIMESTAMP,
-               detail=CASE WHEN ? <> '' THEN ? ELSE detail END
-           WHERE idempotency_key=?""",
-        (detail[:800], detail[:800], key),
     )
 
 
