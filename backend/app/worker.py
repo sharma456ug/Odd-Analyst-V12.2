@@ -51,15 +51,15 @@ def claim_job(conn: Any, job_id: int, detail: str) -> tuple[bool, str | None, in
     # RETURNING confirms the conditional update without driver-specific rowcount semantics.
     if claimed_row is not None:
         attempt_no = claimed_row["attempts"]
-        # If this was a stale lease, close the abandoned attempt before opening its successor.
-        conn.execute(
-            """UPDATE job_attempts
-               SET state='failed', finished_at=CURRENT_TIMESTAMP,
-                   detail='Worker lease expired; attempt abandoned'
-               WHERE job_id=? AND attempt_no=? AND state='running'""",
-            (job_id, attempt_no - 1),
-        )
+        # Only stale running leases are abandoned; explicit failures keep their diagnostics.
         if stale_lease:
+            conn.execute(
+                """UPDATE job_attempts
+                   SET state='failed', finished_at=CURRENT_TIMESTAMP,
+                       detail='Worker lease expired; attempt abandoned'
+                   WHERE job_id=? AND attempt_no=? AND state='running'""",
+                (job_id, attempt_no - 1),
+            )
             record_incident(
                 conn, job_id=job_id, attempt_no=attempt_no - 1,
                 reason="stale_lease_recovered", severity="warning",
