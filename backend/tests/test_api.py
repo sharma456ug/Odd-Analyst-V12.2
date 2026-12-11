@@ -400,6 +400,9 @@ def test_job_attempt_schema_and_authenticated_history_endpoint(client):
     listed = next(item for item in jobs.json()["items"] if item["id"] == job["id"])
     assert listed["attempt_count"] == 2
     assert client.get("/api/v1/jobs/999999/attempts", headers=AUTH).status_code == 404
+    with db() as conn:
+        conn.execute("DELETE FROM job_attempts WHERE job_id=?", (job["id"],))
+        conn.execute("DELETE FROM job_ledger WHERE id=?", (job["id"],))
 
 
 def test_claim_creates_attempt_and_stale_reclaim_closes_previous_attempt():
