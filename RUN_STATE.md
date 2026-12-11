@@ -139,3 +139,10 @@ Previous run-state commit: `345160e1c80ef839c0c4ae547eaa74ab33617caa`
 - GitLab CI for an external GitHub repository is not the preferred fallback because the documented external-repository integration is Premium/Ultimate tier. A self-hosted GitHub Actions runner is not a workaround for an account-level Actions disablement because GitHub still controls orchestration/dispatch. CircleCI is independent of that orchestration restriction.
 - GitHub Support remains the separate path to restore the native GitHub Actions workflow.
 - Latest feature branch commit after fallback CI config: 9210e91167b215cb49b8c8ee7db3220181b2b709.
+
+## CircleCI first-run diagnosis (2026-12-11)
+- CircleCI project is connected and first pipeline executed on `main` at commit `660725ff53237d59eadc17fee80492b1e27d0a06`.
+- `frontend-tests` passed. `backend-tests` failed during dependency installation, before compileall, Chromium setup, or pytest. The user-provided job view shows only the install command excerpt and exit code 1; exact pip error text is not visible yet.
+- GitHub branch API confirms `v12.4-market-intelligence-foundation` exists at `ef79efed5378c00097386e4b4ec2cc647bdb403d`. The branch contains `backend/requirements.txt` and `backend/requirements-browser.txt`; `main` does not contain `backend/requirements.txt`. This explains why the first main-branch run cannot validate the backend.
+- CircleCI Trigger Pipeline branch selectors currently expose only `main` to the user. Do not run another main-branch backend test as a substitute. The feature branch must become visible to CircleCI via repository branch discovery / a push webhook or project source integration refresh before the feature-branch pipeline can be triggered.
+- CI gate remains NOT PASSED. Do not infer a pip/package defect until the feature branch runs and full dependency-install logs are available.
