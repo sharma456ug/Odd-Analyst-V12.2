@@ -102,14 +102,14 @@ def test_command_centre_incident_panel_renders_and_filters_in_browser():
             assert page.get_by_text("Stale lease recovered").count() == 1
 
             page.locator("#sniper-incident-severity").select_option("critical")
-            page.locator(".sniper-incident").first.wait_for()
+            page.wait_for_function("document.querySelectorAll('.sniper-incident').length === 1")
             assert page.locator(".sniper-incident").count() == 1
             assert page.get_by_text("Worker retries exhausted").count() == 1
             assert page.get_by_text("Worker execution failed").count() == 0
 
             page.locator("#sniper-incident-severity").select_option("")
             page.locator("#sniper-incident-status").select_option("resolved")
-            page.locator(".sniper-incident").first.wait_for()
+            page.wait_for_function("document.querySelectorAll('.sniper-incident').length === 1")
             assert page.locator(".sniper-incident").count() == 1
             assert page.get_by_text("Stale lease recovered").count() == 1
             assert page.get_by_text("Retry succeeded").count() == 1
