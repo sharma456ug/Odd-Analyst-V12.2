@@ -473,3 +473,44 @@ def test_retry_exhaustion_closes_last_running_attempt():
     assert attempt["state"] == "failed"
     assert attempt["finished_at"] is not None
     assert "maximum worker attempts exhausted" in attempt["detail"]
+
+
+def test_worker_retry_preserves_failure_then_records_success(monkeypatch):
+    from app import main, worker
+    from datetime import datetime, timezone
+
+    monkeypatch.setattr(worker, "WORKER_ENABLED", True)
+    monkeypatch.setenv("FOOTBALL_DATA_TOKEN", "offline-test-token")
+    with main.db() as conn:
+        conn.execute("UPDATE system_settings SET autopilot_enabled=1 WHERE id=1")
+
+    def failed_provider(*args, **kwargs):
+        raise RuntimeError("mock provider outage")
+
+    monkeypatch.setattr(worker, "fetch_matches", failed_provider)
+    with pytest.raises(RuntimeError, match="mock provider outage"):
+        worker.collect_fixtures()
+
+    monkeypatch.setattr(worker, "fetch_matches", lambda *args, **kwargs: [])
+    result = worker.collect_fixtures()
+    assert result["status"] == "succeeded"
+
+    with main.db() as conn:
+        now = datetime.now(timezone.utc)
+        key = f"fixture-sync:{now.strftime('%Y%m%d%H')}"
+        job = conn.execute(
+            "SELECT id FROM job_ledger WHERE idempotency_key=?", (key,)
+        ).fetchone()
+        attempts = conn.execute(
+            """SELECT attempt_no, state, detail, finished_at FROM job_attempts
+               WHERE job_id=? ORDER BY attempt_no""",
+            (job["id"],),
+        ).fetchall()
+        conn.execute("UPDATE system_settings SET autopilot_enabled=0 WHERE id=1")
+
+    assert [(row["attempt_no"], row["state"]) for row in attempts] == [
+        (1, "failed"), (2, "succeeded")
+    ]
+    assert "mock provider outage" in attempts[0]["detail"]
+    assert attempts[0]["finished_at"] is not None
+    assert attempts[1]["finished_at"] is not None
