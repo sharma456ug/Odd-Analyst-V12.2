@@ -22,6 +22,7 @@ from app.market_alignment import align_model_with_market
 from app.legacy_adapter import build_legacy_candidate
 from app.browser_auth import install_browser_session_auth
 from app.static_host import install_static_host
+from app.incidents import ensure_incident_schema
 
 APP_VERSION = "12.4.0"
 DB_PATH = Path(os.getenv("SNIPER_DB_PATH", "./data/sniper.sqlite3"))
@@ -223,6 +224,7 @@ def init_db() -> None:
                 "ALTER TABLE job_ledger ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0"
             )
         ensure_market_schema(conn)
+        ensure_incident_schema(conn)
         conn.execute("INSERT OR IGNORE INTO system_settings (id) VALUES (1)")
         conn.execute("INSERT OR IGNORE INTO bookmaker_settings (id) VALUES (1)")
         conn.execute(
@@ -717,6 +719,45 @@ def list_job_attempts(job_id: int) -> dict[str, Any]:
             (job_id,),
         ).fetchall()
     return {"job_id": job_id, "count": len(rows), "items": rows}
+
+
+@app.get("/api/v1/incidents", dependencies=[Depends(require_auth)])
+def list_incidents(
+    job_id: int | None = None,
+    severity: str | None = None,
+    incident_status: str | None = None,
+    limit: int = 50,
+) -> dict[str, Any]:
+    """List sanitized worker incidents, newest first, with bounded filters."""
+    if severity is not None and severity not in {"info", "warning", "error", "critical"}:
+        raise HTTPException(status_code=422, detail="Unsupported incident severity")
+    if incident_status is not None and incident_status not in {"open", "resolved"}:
+        raise HTTPException(status_code=422, detail="Unsupported incident status")
+    limit = max(1, min(limit, 100))
+    clauses: list[str] = []
+    params: list[Any] = []
+    if job_id is not None:
+        if job_id < 1:
+            raise HTTPException(status_code=422, detail="job_id must be positive")
+        clauses.append("job_id=?")
+        params.append(job_id)
+    if severity is not None:
+        clauses.append("severity=?")
+        params.append(severity)
+    if incident_status is not None:
+        clauses.append("status=?")
+        params.append(incident_status)
+    where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+    with db() as conn:
+        rows = conn.execute(
+            f"""SELECT id, job_id, attempt_no, reason, severity, status, summary,
+                       detail, occurrence_count, created_at, last_seen_at,
+                       resolved_at, resolution_detail
+                FROM incidents {where}
+                ORDER BY id DESC LIMIT ?""",
+            (*params, limit),
+        ).fetchall()
+    return {"count": len(rows), "items": rows}
 
 
 @app.get("/api/v1/fixtures", dependencies=[Depends(require_auth)])
