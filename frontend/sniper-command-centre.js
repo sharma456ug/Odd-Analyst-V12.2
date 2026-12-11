@@ -110,7 +110,7 @@ export function mountSniperCommandCentre({ root, apiFetch }) {
     const hasSelectedJob = jobs.some((job) => String(job.id) === String(selectedJob));
     selectedJob = hasSelectedJob ? String(selectedJob) : (jobs[0] ? String(jobs[0].id) : null);
     const jobOptions = jobs.map((job) => `
-      <option value="${esc(job.id)}">#${esc(job.id)} · ${esc(job.job_type)} · ${esc(job.state)} · ${esc(job.created_at)}</option>
+      <option value="${esc(job.id)}">#${esc(job.id)} · ${esc(job.job_type)} · ${esc(job.state)} · ${Number(job.attempt_count || 0)} attempts · ${esc(job.created_at)}</option>
     `).join("");
     root.innerHTML = `
       <main class="sniper-command-centre">
