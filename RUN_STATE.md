@@ -2,7 +2,8 @@
 
 Last updated: 2026-12-11  
 Branch: `v12.4-market-intelligence-foundation`  
-Starting HEAD: `6711d654700fe4532bbd80223cbf9eb37356bcf9`
+Starting HEAD: `6711d654700fe4532bbd80223cbf9eb37356bcf9`  
+Current HEAD at update: `d608c1f5cee58a43db07dbb3cea78b04ebb54d85`
 
 ## Operating safety
 - Production worker remains disabled by default.
@@ -22,15 +23,15 @@ Starting HEAD: `6711d654700fe4532bbd80223cbf9eb37356bcf9`
 ## Phase checklist
 
 ### Phase 1 — Incident integration
-- [ ] Worker failures create incidents linked to job and attempt.
-- [ ] Exhausted retries create incidents.
-- [ ] Stale lease recovery creates incidents.
-- [ ] Idempotency key deduplicates incidents.
-- [ ] Successful recovery resolves/reconciles incidents.
-- [ ] Authenticated/filterable/ordered/limited incidents API.
-- [ ] Command Centre incidents panel.
-- [ ] Existing Playwright suite preserved and verified.
-- [ ] Worker/API/dashboard integration verification.
+- [x] Worker failures create incidents linked to job and attempt (implementation added; execution unverified).
+- [x] Exhausted retries create incidents (separate critical event added; execution unverified).
+- [x] Stale lease recovery creates incidents (implementation added; execution unverified).
+- [x] Idempotency key deduplicates incidents using job + attempt + reason (implementation and assertions authored).
+- [x] Successful recovery resolves/reconciles open incidents (implementation and assertions authored).
+- [x] Authenticated/filterable/ordered/limited incidents API (implementation and assertions authored).
+- [x] Command Centre incidents panel with severity/status filters (implementation added; browser execution unverified).
+- [x] Existing Playwright provider suite files preserved unchanged.
+- [ ] Existing Playwright suite execution and worker/API/dashboard integration verification.
 
 ### Phase 2 — Database verification
 - [ ] Production Turso configuration fails closed.
@@ -97,15 +98,25 @@ Starting HEAD: `6711d654700fe4532bbd80223cbf9eb37356bcf9`
 - [ ] Playwright verified.
 - [ ] Every test row recorded with evidence or explicit HUMAN-ACTION REQUIRED.
 
-## Failed gates
-- None recorded yet; baseline test execution has not been performed.
+## Failed / unverified gates
+- Phase 1 Gate 1 is NOT PASSED: code and regression tests are present, but no executable test run has been obtained. Local checkout failed because the execution container cannot resolve github.com; the connected GitHub integration exposes repository reads/writes but no workflow-dispatch action. GitHub reports zero workflow runs and zero status checks for the current feature-branch HEAD. Do not label the phase green until CI or a clean local run succeeds.
 
 ## HUMAN-ACTION REQUIRED
+- Phase 1 verification: run from a clean checkout (or GitHub Actions after workflow access is available): `cd backend && pip install -r requirements.txt && python -m compileall -q app tests && pytest -q && cd ../frontend && node --test tests/*.test.mjs`. Then run the existing browser/Playwright checks using the documented optional browser dependencies. Attach the run URL/output for current HEAD `d608c1f5cee58a43db07dbb3cea78b04ebb54d85`.
 - Turso account/database credentials for live Turso verification.
 - football-data.org token for live provider verification.
 - OddsRelay commercial/personal-use determination, plan confirmation, explicit trial approval, and key configuration. Trial is intentionally not started.
 - Backend hosting account/environment secrets and domain/origin configuration if not already provisioned.
 - GitHub Actions secret configuration where required.
+
+## Phase 1 implementation evidence
+- Added `backend/app/incidents.py` with durable incidents, indexed filters, unique idempotency key `job:{job_id}:attempt:{attempt_no}:reason:{reason}`, duplicate occurrence counting, and resolution metadata.
+- Updated `backend/app/main.py` to initialize incident schema and expose authenticated `GET /api/v1/incidents` with `job_id`, `severity`, `status`, newest-first ordering and a 100-row cap.
+- Updated `backend/app/worker.py` to record per-attempt failures, a separate critical retry-exhaustion event, stale-lease recovery, and resolve open job incidents after successful hourly sync/backfill recovery. Error details use the existing secret-redaction helper.
+- Updated `frontend/sniper-command-centre.js` and `.css` with an incidents panel and severity/status filters. Corrected refresh payload ordering during static review.
+- Extended `backend/tests/test_api.py` for incident API authentication/filtering/deduplication, stale lease, exhaustion, failure/recovery, and cleanup.
+- Relevant implementation commits: `f1e24e3`, `a15fbd1`, `65b8cf5`, `11a4a09`, `844ea9d`, `f77cc15`, `aaec91c`, `f8988d8`, `edb07d6`, `ff2eebf`, `7025fd3`, `ebe05b9`, `d608c1f`.
+- Static source inspection confirms schema initialization, API route, worker call sites, and dashboard endpoint wiring. This is not a substitute for executing the tests.
 
 ## Decisions and rationale
 - Continue on the existing feature branch to preserve PR #2 and PR #3.
