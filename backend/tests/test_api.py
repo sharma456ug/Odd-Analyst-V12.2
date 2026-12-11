@@ -395,6 +395,10 @@ def test_job_attempt_schema_and_authenticated_history_endpoint(client):
     assert body["count"] == 2
     assert [item["attempt_no"] for item in body["items"]] == [1, 2]
     assert body["items"][0]["detail"] == "first attempt failed"
+    jobs = client.get("/api/v1/jobs?limit=100", headers=AUTH)
+    assert jobs.status_code == 200
+    listed = next(item for item in jobs.json()["items"] if item["id"] == job["id"])
+    assert listed["attempt_count"] == 2
     assert client.get("/api/v1/jobs/999999/attempts", headers=AUTH).status_code == 404
 
 
