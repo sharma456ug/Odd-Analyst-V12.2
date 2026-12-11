@@ -524,6 +524,12 @@ def test_worker_retry_preserves_failure_then_records_success(monkeypatch):
                WHERE job_id=? ORDER BY attempt_no""",
             (job["id"],),
         ).fetchall()
+        incidents = conn.execute(
+            "SELECT reason, status, attempt_no FROM incidents WHERE job_id=?", (job["id"],)
+        ).fetchall()
+        conn.execute("DELETE FROM incidents WHERE job_id=?", (job["id"],))
+        conn.execute("DELETE FROM job_attempts WHERE job_id=?", (job["id"],))
+        conn.execute("DELETE FROM job_ledger WHERE id=?", (job["id"],))
         conn.execute("UPDATE system_settings SET autopilot_enabled=0 WHERE id=1")
 
     assert [(row["attempt_no"], row["state"]) for row in attempts] == [
@@ -532,6 +538,9 @@ def test_worker_retry_preserves_failure_then_records_success(monkeypatch):
     assert "mock provider outage" in attempts[0]["detail"]
     assert attempts[0]["finished_at"] is not None
     assert attempts[1]["finished_at"] is not None
+    assert [(item["reason"], item["status"], item["attempt_no"]) for item in incidents] == [
+        ("worker_execution_failed", "resolved", 1)
+    ]
 
 
 def test_worker_error_details_redact_configured_secrets(monkeypatch):
@@ -587,7 +596,6 @@ def test_incidents_api_auth_filters_ordering_and_deduplication(client):
     assert client.get("/api/v1/incidents?status=bogus", headers=AUTH).status_code == 422
 
     with main.db() as conn:
-        conn.execute("DELETE FROM incidents WHERE job_id=?", (job["id"],))
         conn.execute("DELETE FROM incidents WHERE job_id=?", (job["id"],))
         conn.execute("DELETE FROM job_ledger WHERE id=?", (job["id"],))
 
