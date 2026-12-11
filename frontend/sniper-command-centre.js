@@ -249,7 +249,7 @@ export function mountSniperCommandCentre({ root, apiFetch }) {
     const refreshButton = root.querySelector("#sniper-refresh");
     if (refreshButton) refreshButton.disabled = true;
     try {
-      const [status, summary, performance, readiness, jobData, fixtureData, incidentData] = await Promise.all([
+      const [status, summary, performance, readiness, jobData, incidentData, fixtureData] = await Promise.all([
         request("/api/v1/status"),
         request("/api/v1/summary"),
         request("/api/v1/performance"),
