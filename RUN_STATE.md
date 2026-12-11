@@ -4,7 +4,7 @@ Last updated: 2026-12-11
 Current phase: Phase 1 — incident integration (implementation authored; verification gate pending).  
 Branch: `v12.4-market-intelligence-foundation`  
 Starting HEAD: `6711d654700fe4532bbd80223cbf9eb37356bcf9`  
-Latest code HEAD before this status update: `46bdc308241e7d7f402dcafbcd0bd05826db9d42`  
+Latest code HEAD before this status update: `b1562507411ffa330f6b737f4719e23c96c2d298`  
 Previous run-state commit: `345160e1c80ef839c0c4ae547eaa74ab33617caa`
 
 ## Operating safety
@@ -101,9 +101,10 @@ Previous run-state commit: `345160e1c80ef839c0c4ae547eaa74ab33617caa`
 - [ ] Every test row recorded with evidence or explicit HUMAN-ACTION REQUIRED.
 
 ## Failed / unverified gates
-- Phase 1 Gate 1 is NOT PASSED: code and regression tests are present, but no executable test run has been obtained. Local checkout failed because the execution container cannot resolve github.com; the connected GitHub integration exposes repository reads/writes but no workflow-dispatch action. GitHub reports zero workflow runs and zero status checks for the current feature-branch HEAD (`345160e1c80ef839c0c4ae547eaa74ab33617caa`). Do not label the phase green until CI or a clean local run succeeds.
+- Phase 1 Gate 1 is NOT PASSED: code and regression tests are present, but no executable test run has been obtained. Local checkout failed because the execution container cannot resolve github.com; the connected GitHub integration exposes repository reads/writes but no workflow-dispatch action. GitHub reports zero workflow runs and zero status checks for the latest code HEAD (`b1562507411ffa330f6b737f4719e23c96c2d298`). The workflow file now installs Chromium, but no workflow execution is available from the connected GitHub tool. Do not label the phase green until CI or a clean local run succeeds.
 
 ## HUMAN-ACTION REQUIRED
+- Phase 1 execution gate: start Backend CI from GitHub Actions for branch `v12.4-market-intelligence-foundation` (workflow `Backend CI`), or run the exact local commands above. This is required to validate Python, API, worker and Chromium browser integration; the connected environment cannot clone GitHub because DNS/network access is unavailable and exposes no workflow-dispatch action.
 - Phase 1 verification: run from a clean checkout (or GitHub Actions after workflow access is available): `cd backend && pip install -r requirements.txt && python -m compileall -q app tests && pytest -q && cd ../frontend && node --test tests/*.test.mjs`. Then run the existing browser/Playwright checks using the documented optional browser dependencies. Attach the run URL/output for current HEAD `d608c1f5cee58a43db07dbb3cea78b04ebb54d85`.
 - Turso account/database credentials for live Turso verification.
 - football-data.org token for live provider verification.
@@ -118,7 +119,8 @@ Previous run-state commit: `345160e1c80ef839c0c4ae547eaa74ab33617caa`
 - Updated `frontend/sniper-command-centre.js` and `.css` with an incidents panel and severity/status filters. Corrected refresh payload ordering during static review.
 - Existing Playwright tests were not modified. Repository inspection shows the current Playwright provider tests validate provider URL/access policy, not browser rendering of the Command Centre incidents panel; a true panel browser test is not yet present.
 - Extended `backend/tests/test_api.py` for incident API authentication/filtering/deduplication, stale lease, exhaustion, failure/recovery, and cleanup.
-- Relevant implementation commits: `f1e24e3`, `a15fbd1`, `65b8cf5`, `11a4a09`, `844ea9d`, `f77cc15`, `aaec91c`, `f8988d8`, `edb07d6`, `ff2eebf`, `7025fd3`, `ebe05b9`, `d608c1f`.
+- Added a Chromium browser test for the incidents panel and filters; CI now provisions Playwright/Chromium. Test is authored but has not been executed.
+- Relevant implementation commits: `f1e24e3`, `a15fbd1`, `65b8cf5`, `11a4a09`, `844ea9d`, `f77cc15`, `aaec91c`, `f8988d8`, `edb07d6`, `ff2eebf`, `7025fd3`, `ebe05b9`, `d608c1f`, `46bdc30`, `faeb052`, `9692991`, `76d1331`, `ec686c1`, `b156250`.
 - Static source inspection confirms schema initialization, API route, worker call sites, and dashboard endpoint wiring. This is not a substitute for executing the tests.
 - Process deviation: GitHub contents API writes produced separate per-file commits and commit messages did not fully match the requested `phaseN: ... — ... — ...` template. Existing branch history is preserved; future commits will use the requested format rather than rewriting existing history.
 
