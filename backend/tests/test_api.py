@@ -307,6 +307,7 @@ def test_job_claim_does_not_steal_a_fresh_running_lease():
         stored = conn.execute(
             "SELECT state, attempts FROM job_ledger WHERE id=?", (row["id"],)
         ).fetchone()
+        conn.execute("DELETE FROM incidents WHERE job_id=?", (row["id"],))
         conn.execute("DELETE FROM job_ledger WHERE id=?", (row["id"],))
 
     assert claimed is False
@@ -332,6 +333,7 @@ def test_job_claim_recovers_stale_lease_with_bounded_attempt_increment():
         stored = conn.execute(
             "SELECT state, attempts FROM job_ledger WHERE id=?", (row["id"],)
         ).fetchone()
+        conn.execute("DELETE FROM incidents WHERE job_id=?", (row["id"],))
         conn.execute("DELETE FROM job_ledger WHERE id=?", (row["id"],))
 
     assert claimed is True
@@ -357,6 +359,7 @@ def test_stale_job_at_retry_limit_is_closed_without_reclaim():
         stored = conn.execute(
             "SELECT state, attempts, detail FROM job_ledger WHERE id=?", (row["id"],)
         ).fetchone()
+        conn.execute("DELETE FROM incidents WHERE job_id=?", (row["id"],))
         conn.execute("DELETE FROM job_ledger WHERE id=?", (row["id"],))
 
     assert claimed is False
@@ -402,6 +405,7 @@ def test_job_attempt_schema_and_authenticated_history_endpoint(client):
     assert client.get("/api/v1/jobs/999999/attempts", headers=AUTH).status_code == 404
     with db() as conn:
         conn.execute("DELETE FROM job_attempts WHERE job_id=?", (job["id"],))
+        conn.execute("DELETE FROM incidents WHERE job_id=?", (job["id"],))
         conn.execute("DELETE FROM job_ledger WHERE id=?", (job["id"],))
 
 
@@ -440,6 +444,7 @@ def test_claim_creates_attempt_and_stale_reclaim_closes_previous_attempt():
             (row["id"],),
         ).fetchall()
         conn.execute("DELETE FROM job_attempts WHERE job_id=?", (row["id"],))
+        conn.execute("DELETE FROM incidents WHERE job_id=?", (row["id"],))
         conn.execute("DELETE FROM job_ledger WHERE id=?", (row["id"],))
 
     assert [(item["attempt_no"], item["state"]) for item in attempts] == [
@@ -472,6 +477,7 @@ def test_retry_exhaustion_closes_last_running_attempt():
             (row["id"],),
         ).fetchone()
         conn.execute("DELETE FROM job_attempts WHERE job_id=?", (row["id"],))
+        conn.execute("DELETE FROM incidents WHERE job_id=?", (row["id"],))
         conn.execute("DELETE FROM job_ledger WHERE id=?", (row["id"],))
 
     assert claimed is False
@@ -582,6 +588,7 @@ def test_incidents_api_auth_filters_ordering_and_deduplication(client):
 
     with main.db() as conn:
         conn.execute("DELETE FROM incidents WHERE job_id=?", (job["id"],))
+        conn.execute("DELETE FROM incidents WHERE job_id=?", (job["id"],))
         conn.execute("DELETE FROM job_ledger WHERE id=?", (job["id"],))
 
 
@@ -683,5 +690,6 @@ def test_worker_failure_incident_is_resolved_after_successful_retry(monkeypatch)
         assert "completed successfully" in incident["resolution_detail"]
         conn.execute("DELETE FROM incidents WHERE job_id=?", (job["id"],))
         conn.execute("DELETE FROM job_attempts WHERE job_id=?", (job["id"],))
+        conn.execute("DELETE FROM incidents WHERE job_id=?", (job["id"],))
         conn.execute("DELETE FROM job_ledger WHERE id=?", (job["id"],))
         conn.execute("UPDATE system_settings SET autopilot_enabled=0 WHERE id=1")
