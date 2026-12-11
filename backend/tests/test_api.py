@@ -479,6 +479,12 @@ def test_worker_retry_preserves_failure_then_records_success(monkeypatch):
     from app import main, worker
     from datetime import datetime, timezone
 
+    class FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2030, 1, 1, 12, 0, tzinfo=timezone.utc)
+
+    monkeypatch.setattr(worker, "datetime", FixedDateTime)
     monkeypatch.setattr(worker, "WORKER_ENABLED", True)
     monkeypatch.setenv("FOOTBALL_DATA_TOKEN", "offline-test-token")
     with main.db() as conn:
@@ -496,8 +502,7 @@ def test_worker_retry_preserves_failure_then_records_success(monkeypatch):
     assert result["status"] == "succeeded"
 
     with main.db() as conn:
-        now = datetime.now(timezone.utc)
-        key = f"fixture-sync:{now.strftime('%Y%m%d%H')}"
+        key = "fixture-sync:2030010112"
         job = conn.execute(
             "SELECT id FROM job_ledger WHERE idempotency_key=?", (key,)
         ).fetchone()
