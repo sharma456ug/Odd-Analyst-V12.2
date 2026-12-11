@@ -284,11 +284,16 @@ def collect_fixtures() -> dict[str, Any]:
             )
             record_incident(
                 conn, job_id=job["id"], attempt_no=attempt_no,
-                reason="retry_exhausted" if attempt_no >= MAX_JOB_ATTEMPTS else "worker_execution_failed",
-                severity="critical" if attempt_no >= MAX_JOB_ATTEMPTS else "error",
-                summary="Worker job exhausted retries" if attempt_no >= MAX_JOB_ATTEMPTS else "Worker execution failed",
-                detail=error_detail,
+                reason="worker_execution_failed", severity="error",
+                summary="Worker execution failed", detail=error_detail,
             )
+            if attempt_no >= MAX_JOB_ATTEMPTS:
+                record_incident(
+                    conn, job_id=job["id"], attempt_no=attempt_no,
+                    reason="retry_exhausted", severity="critical",
+                    summary="Worker job exhausted its three execution attempts",
+                    detail=error_detail,
+                )
         raise
 
 
@@ -460,11 +465,16 @@ def backfill_completed_history(
                 )
                 record_incident(
                     conn, job_id=job["id"], attempt_no=attempt_no,
-                    reason="retry_exhausted" if attempt_no >= MAX_JOB_ATTEMPTS else "worker_execution_failed",
-                    severity="critical" if attempt_no >= MAX_JOB_ATTEMPTS else "error",
-                    summary="Backfill job exhausted retries" if attempt_no >= MAX_JOB_ATTEMPTS else "Backfill execution failed",
-                    detail=error_detail,
+                    reason="worker_execution_failed", severity="error",
+                    summary="Backfill execution failed", detail=error_detail,
                 )
+                if attempt_no >= MAX_JOB_ATTEMPTS:
+                    record_incident(
+                        conn, job_id=job["id"], attempt_no=attempt_no,
+                        reason="retry_exhausted", severity="critical",
+                        summary="Backfill job exhausted its three execution attempts",
+                        detail=error_detail,
+                    )
             raise
 
     return {
