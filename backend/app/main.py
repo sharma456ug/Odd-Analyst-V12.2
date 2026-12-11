@@ -230,6 +230,20 @@ def init_db() -> None:
                (provider_id, display_name, base_url, enabled)
                VALUES ('betpawa_ug', 'BetPawa Uganda', 'https://www.betpawa.ug', 1)"""
         )
+        # Remove attempt rows only when their terminal parent job is being pruned.
+        # Active jobs and their attempt history are never part of this retention cleanup.
+        conn.execute(
+            """DELETE FROM job_attempts
+               WHERE job_id IN (
+                   SELECT id FROM job_ledger
+                   WHERE state IN ('succeeded','failed','skipped')
+                     AND id NOT IN (
+                         SELECT id FROM job_ledger
+                         WHERE state IN ('succeeded','failed','skipped')
+                         ORDER BY id DESC LIMIT 5000
+                     )
+               )"""
+        )
         # Retain a bounded terminal history without ever deleting active work.
         # Queued/running jobs are operational state, not disposable history.
         conn.execute(
