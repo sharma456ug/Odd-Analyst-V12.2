@@ -24,7 +24,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: backend
@@ -38,6 +38,8 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
       - run: pip install -r requirements.txt
+      - run: pip install -r requirements-browser.txt
+      - run: python -m playwright install --with-deps chromium
       - run: python -m compileall -q app tests
       - run: pytest -q
       - name: Test secure frontend bridge
