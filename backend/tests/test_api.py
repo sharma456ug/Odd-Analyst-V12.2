@@ -303,7 +303,7 @@ def test_job_claim_does_not_steal_a_fresh_running_lease():
         row = conn.execute(
             "SELECT id FROM job_ledger WHERE idempotency_key='lease-fresh-test'"
         ).fetchone()
-        claimed, reason = worker.claim_job(conn, row["id"], "second worker")
+        claimed, reason, attempt_no = worker.claim_job(conn, row["id"], "second worker")
         stored = conn.execute(
             "SELECT state, attempts FROM job_ledger WHERE id=?", (row["id"],)
         ).fetchone()
@@ -328,7 +328,7 @@ def test_job_claim_recovers_stale_lease_with_bounded_attempt_increment():
         row = conn.execute(
             "SELECT id FROM job_ledger WHERE idempotency_key='lease-stale-test'"
         ).fetchone()
-        claimed, reason = worker.claim_job(conn, row["id"], "recovered lease")
+        claimed, reason, attempt_no = worker.claim_job(conn, row["id"], "recovered lease")
         stored = conn.execute(
             "SELECT state, attempts FROM job_ledger WHERE id=?", (row["id"],)
         ).fetchone()
@@ -353,7 +353,7 @@ def test_stale_job_at_retry_limit_is_closed_without_reclaim():
         row = conn.execute(
             "SELECT id FROM job_ledger WHERE idempotency_key='lease-exhausted-test'"
         ).fetchone()
-        claimed, reason = worker.claim_job(conn, row["id"], "must not run")
+        claimed, reason, attempt_no = worker.claim_job(conn, row["id"], "must not run")
         stored = conn.execute(
             "SELECT state, attempts, detail FROM job_ledger WHERE id=?", (row["id"],)
         ).fetchone()
@@ -364,3 +364,112 @@ def test_stale_job_at_retry_limit_is_closed_without_reclaim():
     assert stored["state"] == "failed"
     assert stored["attempts"] == 3
     assert "maximum worker attempts exhausted" in stored["detail"]
+
+
+def test_job_attempt_schema_and_authenticated_history_endpoint(client):
+    with db() as conn:
+        conn.execute(
+            """INSERT INTO job_ledger (idempotency_key, job_type, state, detail)
+               VALUES ('attempt-api-test', 'collect_fixtures', 'failed', 'latest failure')"""
+        )
+        job = conn.execute(
+            "SELECT id FROM job_ledger WHERE idempotency_key='attempt-api-test'"
+        ).fetchone()
+        conn.execute(
+            """INSERT INTO job_attempts
+               (job_id, attempt_no, state, detail, finished_at)
+               VALUES (?, 2, 'failed', 'second attempt failed', CURRENT_TIMESTAMP)""",
+            (job["id"],),
+        )
+        conn.execute(
+            """INSERT INTO job_attempts
+               (job_id, attempt_no, state, detail, finished_at)
+               VALUES (?, 1, 'failed', 'first attempt failed', CURRENT_TIMESTAMP)""",
+            (job["id"],),
+        )
+
+    assert client.get(f"/api/v1/jobs/{job['id']}/attempts").status_code == 401
+    response = client.get(f"/api/v1/jobs/{job['id']}/attempts", headers=AUTH)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["count"] == 2
+    assert [item["attempt_no"] for item in body["items"]] == [1, 2]
+    assert body["items"][0]["detail"] == "first attempt failed"
+    assert client.get("/api/v1/jobs/999999/attempts", headers=AUTH).status_code == 404
+
+
+def test_claim_creates_attempt_and_stale_reclaim_closes_previous_attempt():
+    from app import main, worker
+
+    with main.db() as conn:
+        conn.execute(
+            """INSERT INTO job_ledger
+               (idempotency_key, job_type, state, attempts, detail)
+               VALUES ('attempt-reclaim-test', 'collect_fixtures', 'queued', 0, 'queued')"""
+        )
+        row = conn.execute(
+            "SELECT id FROM job_ledger WHERE idempotency_key='attempt-reclaim-test'"
+        ).fetchone()
+        claimed, reason, attempt_no = worker.claim_job(conn, row["id"], "first run")
+        assert claimed is True and reason is None and attempt_no == 1
+
+        first = conn.execute(
+            "SELECT state, attempt_no FROM job_attempts WHERE job_id=?",
+            (row["id"],),
+        ).fetchall()
+        assert len(first) == 1
+        assert first[0]["state"] == "running"
+
+        conn.execute(
+            "UPDATE job_ledger SET updated_at=datetime('now', '-11 minutes') WHERE id=?",
+            (row["id"],),
+        )
+        claimed, reason, attempt_no = worker.claim_job(conn, row["id"], "retry after stale lease")
+        assert claimed is True and reason is None and attempt_no == 2
+
+        attempts = conn.execute(
+            """SELECT attempt_no, state, detail FROM job_attempts
+               WHERE job_id=? ORDER BY attempt_no""",
+            (row["id"],),
+        ).fetchall()
+        conn.execute("DELETE FROM job_attempts WHERE job_id=?", (row["id"],))
+        conn.execute("DELETE FROM job_ledger WHERE id=?", (row["id"],))
+
+    assert [(item["attempt_no"], item["state"]) for item in attempts] == [
+        (1, "failed"), (2, "running")
+    ]
+    assert "lease expired" in attempts[0]["detail"].lower()
+
+
+def test_retry_exhaustion_closes_last_running_attempt():
+    from app import main, worker
+
+    with main.db() as conn:
+        conn.execute(
+            """INSERT INTO job_ledger
+               (idempotency_key, job_type, state, attempts, updated_at, detail)
+               VALUES ('attempt-exhausted-history', 'collect_fixtures', 'running', 3,
+                       datetime('now', '-11 minutes'), 'worker crashed repeatedly')"""
+        )
+        row = conn.execute(
+            "SELECT id FROM job_ledger WHERE idempotency_key='attempt-exhausted-history'"
+        ).fetchone()
+        conn.execute(
+            """INSERT INTO job_attempts (job_id, attempt_no, state, detail)
+               VALUES (?, 3, 'running', 'third attempt')""",
+            (row["id"],),
+        )
+        claimed, reason, attempt_no = worker.claim_job(conn, row["id"], "must not run")
+        attempt = conn.execute(
+            "SELECT state, detail, finished_at FROM job_attempts WHERE job_id=? AND attempt_no=3",
+            (row["id"],),
+        ).fetchone()
+        conn.execute("DELETE FROM job_attempts WHERE job_id=?", (row["id"],))
+        conn.execute("DELETE FROM job_ledger WHERE id=?", (row["id"],))
+
+    assert claimed is False
+    assert reason == "maximum worker attempts exhausted"
+    assert attempt_no is None
+    assert attempt["state"] == "failed"
+    assert attempt["finished_at"] is not None
+    assert "maximum worker attempts exhausted" in attempt["detail"]
