@@ -16,7 +16,7 @@ JOB_LEASE_MINUTES = 10
 MAX_JOB_ATTEMPTS = 3
 
 
-def claim_job(conn: Any, job_id: int, detail: str) -> tuple[bool, str | None]:
+def claim_job(conn: Any, job_id: int, detail: str) -> tuple[bool, str | None, int | None]:
     """Claim queued/failed work or reclaim a lease stale for at least 10 minutes."""
     claim = conn.execute(
         """UPDATE job_ledger
@@ -29,26 +29,45 @@ def claim_job(conn: Any, job_id: int, detail: str) -> tuple[bool, str | None]:
            RETURNING id, attempts""",
         (detail, job_id, MAX_JOB_ATTEMPTS, f"-{JOB_LEASE_MINUTES} minutes"),
     )
-    # RETURNING confirms the conditional update without relying on driver-specific
-    # rowcount semantics (which may be unavailable through a serverless adapter).
-    if claim.fetchone() is not None:
-        return True, None
+    claimed_row = claim.fetchone()
+    # RETURNING confirms the conditional update without driver-specific rowcount semantics.
+    if claimed_row is not None:
+        attempt_no = claimed_row["attempts"]
+        # If this was a stale lease, close the abandoned attempt before opening its successor.
+        conn.execute(
+            """UPDATE job_attempts
+               SET state='failed', finished_at=CURRENT_TIMESTAMP,
+                   detail='Worker lease expired; attempt abandoned'
+               WHERE job_id=? AND attempt_no=? AND state='running'""",
+            (job_id, attempt_no - 1),
+        )
+        conn.execute(
+            """INSERT INTO job_attempts (job_id, attempt_no, state, detail)
+               VALUES (?, ?, 'running', ?)""",
+            (job_id, attempt_no, detail[:800]),
+        )
+        return True, None, attempt_no
 
+    exhausted_detail = "Lease expired; maximum worker attempts exhausted"
     conn.execute(
         """UPDATE job_ledger
-           SET state='failed', updated_at=CURRENT_TIMESTAMP,
-               detail='Lease expired; maximum worker attempts exhausted'
+           SET state='failed', updated_at=CURRENT_TIMESTAMP, detail=?
            WHERE id=? AND state='running' AND attempts >= ?
              AND updated_at <= datetime('now', ?)""",
-        (job_id, MAX_JOB_ATTEMPTS, f"-{JOB_LEASE_MINUTES} minutes"),
+        (exhausted_detail, job_id, MAX_JOB_ATTEMPTS, f"-{JOB_LEASE_MINUTES} minutes"),
     )
     current = conn.execute(
         "SELECT state, attempts FROM job_ledger WHERE id=?", (job_id,)
     ).fetchone()
     if current and current["attempts"] >= MAX_JOB_ATTEMPTS and current["state"] == "failed":
-        return False, "maximum worker attempts exhausted"
-    return False, "job is already claimed or its lease has not expired"
-
+        conn.execute(
+            """UPDATE job_attempts
+               SET state='failed', finished_at=CURRENT_TIMESTAMP, detail=?
+               WHERE job_id=? AND attempt_no=? AND state='running'""",
+            (exhausted_detail, job_id, current["attempts"]),
+        )
+        return False, "maximum worker attempts exhausted", None
+    return False, "job is already claimed or its lease has not expired", None
 
 def normalize_match(match: dict[str, Any], fetched_at: str) -> tuple[Any, ...] | None:
     """Convert one provider match into the compact, source-attributed schema."""
@@ -141,7 +160,7 @@ def collect_fixtures() -> dict[str, Any]:
         ).fetchone()
         if job["state"] == "succeeded":
             return {"status": "skipped", "reason": "this hourly sync already succeeded"}
-        claimed, claim_reason = claim_job(
+        claimed, claim_reason, attempt_no = claim_job(
             conn, job["id"], f"Fetching {date_from} through {date_to}"
         )
         if not claimed:
@@ -196,6 +215,14 @@ def collect_fixtures() -> dict[str, Any]:
                 (f"Fetched={len(matches)} valid={len(normalized)} inserted={inserted} "
                  f"updated={updated} skipped_capacity={skipped_at_capacity}", job["id"]),
             )
+            conn.execute(
+                """UPDATE job_attempts
+                   SET state='succeeded', finished_at=CURRENT_TIMESTAMP, detail=?
+                   WHERE job_id=? AND attempt_no=? AND state='running'""",
+                (f"Fetched={len(matches)} valid={len(normalized)} inserted={inserted} "
+                 f"updated={updated} skipped_capacity={skipped_at_capacity}"[:800],
+                 job["id"], attempt_no),
+            )
 
         return {
             "status": "succeeded",
@@ -209,12 +236,19 @@ def collect_fixtures() -> dict[str, Any]:
             "skipped_at_capacity": skipped_at_capacity,
         }
     except Exception as exc:
+        error_detail = f"{type(exc).__name__}: {str(exc)[:800]}"
         with db() as conn:
             conn.execute(
                 """UPDATE job_ledger
                    SET state='failed', updated_at=CURRENT_TIMESTAMP, detail=?
                    WHERE id=?""",
-                (f"{type(exc).__name__}: {str(exc)[:800]}", job["id"]),
+                (error_detail, job["id"]),
+            )
+            conn.execute(
+                """UPDATE job_attempts
+                   SET state='failed', finished_at=CURRENT_TIMESTAMP, detail=?
+                   WHERE job_id=? AND attempt_no=? AND state='running'""",
+                (error_detail, job["id"], attempt_no),
             )
         raise
 
@@ -357,6 +391,14 @@ def backfill_completed_history(
                     (f"fetched={len(matches)} finished={len(normalized)} inserted={inserted} "
                      f"updated={updated} skipped_capacity={skipped}", job["id"]),
                 )
+                conn.execute(
+                    """UPDATE job_attempts
+                       SET state='succeeded', finished_at=CURRENT_TIMESTAMP, detail=?
+                       WHERE job_id=? AND attempt_no=? AND state='running'""",
+                    (f"fetched={len(matches)} finished={len(normalized)} inserted={inserted} "
+                     f"updated={updated} skipped_capacity={skipped}"[:800],
+                     job["id"], attempt_no),
+                )
             total_fetched += len(matches)
             total_inserted += inserted
             total_updated += updated
@@ -364,10 +406,17 @@ def backfill_completed_history(
             next_date = window_end + timedelta(days=1)
             windows_done += 1
         except Exception as exc:
+            error_detail = f"{type(exc).__name__}: {str(exc)[:800]}"
             with db() as conn:
                 conn.execute(
                     "UPDATE job_ledger SET state='failed', updated_at=CURRENT_TIMESTAMP, detail=? WHERE id=?",
-                    (f"{type(exc).__name__}: {str(exc)[:800]}", job["id"]),
+                    (error_detail, job["id"]),
+                )
+                conn.execute(
+                    """UPDATE job_attempts
+                       SET state='failed', finished_at=CURRENT_TIMESTAMP, detail=?
+                       WHERE job_id=? AND attempt_no=? AND state='running'""",
+                    (error_detail, job["id"], attempt_no),
                 )
             raise
 
